@@ -5,6 +5,7 @@ import {rawRead} from '../../blitz-ativa/http.js';
 import {collectYoutube, youtubeReport, youtubeVideoId} from '../../blitz-ativa/youtube.js';
 import {socialEvidence} from '../../blitz-ativa/social.js';
 import {collectSocialWorker, socialPlatform} from './socialWorker.js';
+import {socialSource} from '../../worker/urls.js';
 
 export async function collectAtivaBatch(job, deps = {}) {
   const input = job.input;
@@ -42,11 +43,14 @@ export async function collectAtivaBatch(job, deps = {}) {
   };
   records.sort((a,b)=>signalPriority(b)-signalPriority(a) || (a.historical && b.historical ? b.publishedAt.localeCompare(a.publishedAt) : 0));
   const reports = [...(job.report?.reports || discovery.reports).filter(page=>!page.youtubePending),...output.pages,...worker.reports,...video.reports];
-  const seen = [...new Set([...previous.seen,...output.pages.map(page=>page.url).filter(Boolean),...selectedSocial])];
-  const pending = [...new Set([...(output.pending || []),...social.slice(3),...(worker.pending || []).map(source=>source.url)])]
+  const workerPending = (worker.pending || []).map(source=>source.url);
+  const pendingSocial = new Set(workerPending);
+  const finishedSocial = selectedSocial.filter(url=>!pendingSocial.has(socialSource(url).url));
+  const seen = [...new Set([...previous.seen,...output.pages.map(page=>page.url).filter(Boolean),...finishedSocial])];
+  const pending = [...new Set([...(output.pending || []),...social.slice(3),...workerPending])]
     .filter(url=>!seen.includes(url)).slice(0,96);
   const youtubePending = video.pending || [];
-  const progress = {seen,pending,youtubePending,batches:previous.batches+1,pages:previous.pages+output.pages.length+selectedSocial.length};
+  const progress = {seen,pending,youtubePending,batches:previous.batches+1,pages:previous.pages+output.pages.length+finishedSocial.length};
   const canContinue = youtubePending.length > 0 || (input.wide && pending.length > 0 && progress.pages < 120 && progress.batches < 10);
   const youtubeReports = youtubePending.map(video=>youtubeReport(video,'in_progress','Comentários e respostas ainda na fila.'));
   const collected = reports.some(page=>['collected','complete','limited'].includes(page.status) && page.kind !== 'discovery');

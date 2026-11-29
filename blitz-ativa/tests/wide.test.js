@@ -26,6 +26,30 @@ test('wide collection retains pending sources and merges stable record identitie
   assert.equal(second.job.records.length,2);
 });
 
+test('social sources returned as pending by the worker are collected in a later batch',async()=>{
+  const canonical = 'https://www.instagram.com/p/POST/';
+  const selected = `${canonical}?igsh=example`;
+  const completed = 'https://www.instagram.com/p/DONE/';
+  const deps = {ativaYoutube:emptyYoutube,ativaCrawl:async()=>({records:[],pages:[],pending:[]})};
+  const first = await collectAtivaBatch({input:{...input,sources:[selected,completed]},records:[]},{
+    ...deps,ativaSocial:async({sourceUrls})=>{
+      assert.deepEqual(sourceUrls,[selected,completed]);
+      return {records:[],reports:[],pending:[{url:canonical,platform:'instagram'}]};
+    },
+  });
+  assert.equal(first.job.status,'waiting');
+  assert.deepEqual(first.job.progress.pending,[canonical]);
+  assert.deepEqual(first.job.progress.seen,[completed]);
+  const next = await collectAtivaBatch(first.job,{
+    ...deps,ativaSocial:async({sourceUrls})=>{
+      assert.deepEqual(sourceUrls,[canonical]);
+      return {records:[],reports:[],pending:[]};
+    },
+  });
+  assert.equal(next.job.status,'finished');
+  assert.equal(next.job.progress.pages,2);
+});
+
 test('DOM context qualifies only an identified, recent comment without personal contact fields',()=>{
   const rows=[{text:'Quero comprar esse produto!',name:'Autor',sourceUrl:'https://www.instagram.com/p/POST/',
     authorUrl:'https://www.instagram.com/autor/',publishedAt:'2026-11-21',platform:'instagram',

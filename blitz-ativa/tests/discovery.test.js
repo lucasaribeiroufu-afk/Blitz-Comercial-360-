@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {config} from '../config.js';
-import {discover} from '../discovery.js';
+import {discover, discoveryPlan} from '../discovery.js';
 import {extract} from '../extract.js';
 import {run} from '../runner.js';
 
@@ -10,6 +10,16 @@ const now = Date.parse('2026-11-22T10:00:00Z');
 const author = {'@type':'Person',name:'Autor público'};
 const comment = text=>({'@type':'Comment',text,author,datePublished:'2026-11-21',url:'https://public.example/comment/1'});
 const html = object=>`<script type="application/ld+json">${JSON.stringify(object)}</script>`;
+
+test('discovery reserves the first two queries for both audiences in a combined local search',()=>{
+  const local = {...input,location:'Uberlândia - MG'};
+  const [business,consumer] = discoveryPlan(local);
+  assert.equal(business.purpose,'business_demand');
+  assert.equal(consumer.purpose,'consumer_demand');
+  for (const search of [business,consumer]) assert.ok(search.query.includes(`${local.query} ${local.location}`));
+  assert.equal(discoveryPlan({...local,audience:'b2b'})[0].purpose,'business_demand');
+  assert.equal(discoveryPlan({...local,audience:'b2c'})[0].purpose,'consumer_demand');
+});
 
 test('a product alone starts discovery and never qualifies search snippets',async()=>{
   assert.equal(input.discover,true);

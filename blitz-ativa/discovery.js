@@ -6,12 +6,20 @@ import infrastructure from './infrastructure.json' with {type:'json'};
 
 export function discoveryPlan(input) {
   const region = input.location === 'Brasil' ? '' : input.location;
-  return [
-    {purpose:'regional', query:`${input.query} ${region}`.trim()},
-    {purpose:'competitors', query:input.query},
-    {purpose:'social', query:`${input.query} (site:instagram.com OR site:facebook.com OR site:tiktok.com OR site:youtube.com)`},
-    {purpose:'experiences', query:`${input.query} (site:reclameaqui.com.br OR "quero comprar" OR "quanto custa" OR "não funcionou")`},
-  ].filter((item,index,all)=>all.findIndex(other=>other.query === item.query) === index);
+  const regionalProduct = [input.query,region].filter(Boolean).join(' ');
+  const companyDemand = {purpose:'business_demand', query:`${regionalProduct} ("solicitação de cotação" OR "aquisição de" OR "contratação de" OR "pedido de orçamento")`};
+  const consumerDemand = {purpose:'consumer_demand', query:`${regionalProduct} ("quero comprar" OR "onde comprar" OR "quanto custa" OR "quanto fica")`};
+  const regional = {purpose:'regional', query:regionalProduct};
+  const social = {purpose:'social', query:`${input.query} (site:instagram.com OR site:facebook.com OR site:tiktok.com OR site:youtube.com)`};
+  const competitors = {purpose:'competitors', query:input.query};
+
+  const plans = {
+    b2b:[companyDemand,regional,competitors,social],
+    b2c:[consumerDemand,social,regional,{purpose:'experiences', query:`${input.query} (site:reclameaqui.com.br OR "usei e gostei" OR "não funcionou")`}],
+    both:[companyDemand,consumerDemand,regional,social],
+  };
+  const plan = plans[input.audience];
+  return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
 // Search results supply discovery URLs only. Qualification always reads the original page.
