@@ -1,16 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function hasAccess(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && (!exists(/databases/$(database)/documents/_blitzAccess/$(uid))
+          || (request.auth.token.firebase.sign_in_provider == 'custom'
+            && request.auth.token.get('blitz_access_until', 0) > request.time.toMillis() / 1000));
+    }
     match /blitz_server_v2_users/{document=**} {
       allow read, write: if false;
     }
     match /users/{uid}/{collection}/{id} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if hasAccess(uid);
       // Mutations are authenticated and scoped to the owner by /api/crm.
       allow write: if false;
     }
     match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+      allow read: if hasAccess(uid);
       allow write: if false;
     }
   }

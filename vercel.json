@@ -8,6 +8,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/account-access",
+      "destination": "/api/source-status"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }

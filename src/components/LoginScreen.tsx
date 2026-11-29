@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   Zap, 
   ShieldCheck, 
@@ -10,9 +10,19 @@ import {
   Lock,
   Layers
 } from 'lucide-react';
+import { accountAccess } from '../services/accountAccess';
+import { PasskeyAccess } from './PasskeyAccess';
 import { signInWithGoogle } from '../lib/firebase';
 
 export function LoginScreen() {
+  const [passkeyAvailable, setPasskeyAvailable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    accountAccess<{available: boolean}>('availability').then(result => {
+      if (active) setPasskeyAvailable(result.available);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   const [isLoading, setIsLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -89,6 +99,7 @@ export function LoginScreen() {
             </div>
           )}
 
+          {passkeyAvailable && <div className="mb-5 border-b border-zinc-800 pb-5"><PasskeyAccess /></div>}
           {/* Google Sign In Button */}
           <button
             id="google-login-btn"
@@ -124,7 +135,7 @@ export function LoginScreen() {
           {/* Secure indicator */}
           <div className="mt-6 flex items-center justify-center gap-1.5 text-[11px] text-zinc-500">
             <Lock className="h-3 w-3 text-emerald-500" />
-            <span>Autenticação OAuth 2.0 segura via Firebase Auth</span>
+            <span>{passkeyAvailable ? 'Google para primeiro acesso ou cadastro da chave' : 'Autenticação via Firebase Auth'}</span>
           </div>
 
         </div>

@@ -15,6 +15,7 @@ import { logOut } from '../lib/firebase';
 interface NavbarProps {
   user: User;
   contactCount: number;
+  onSecureAccess?: () => void;
   onOpenSettings: () => void;
   viewMode?: 'prospecting' | 'database' | 'ativa' | 'audiences';
   onNavigateView?: (mode: 'prospecting' | 'database' | 'ativa' | 'audiences') => void;
@@ -24,6 +25,7 @@ export function Navbar({
   user, 
   contactCount, 
   onOpenSettings,
+  onSecureAccess,
   viewMode = 'prospecting',
   onNavigateView 
 }: NavbarProps) {
@@ -162,7 +164,7 @@ export function Navbar({
                   </p>
                   <div className="mt-1.5 flex items-center gap-1 text-[10px] text-emerald-400">
                     <ShieldCheck className="h-3 w-3" />
-                    <span>Autenticado via Google</span>
+                    <span>Sessão autenticada</span>
                   </div>
                 </div>
 
@@ -177,6 +179,13 @@ export function Navbar({
                     <Settings className="h-3.5 w-3.5 text-zinc-400" />
                     <span>Configurações de Extração</span>
                   </button>
+                  {onSecureAccess && <button
+                    onClick={() => { setDropdownOpen(false); onSecureAccess(); }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-800/80 hover:text-white"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>Cadastrar PIN e chave de acesso</span>
+                  </button>}
                   <button
                     onClick={handleSignOut}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs text-rose-400 hover:bg-rose-500/10 transition"

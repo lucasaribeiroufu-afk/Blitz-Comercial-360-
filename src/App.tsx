@@ -21,7 +21,10 @@ import {
   Eraser
 } from 'lucide-react';
 import type { User } from 'firebase/auth';
-import { auth, onAuthStateChanged } from './lib/firebase';
+import { onIdTokenChanged } from 'firebase/auth';
+import { auth, logOut } from './lib/firebase';
+import { PasskeyAccess } from './components/PasskeyAccess';
+import { accountAccess, type AccessStatus } from './services/accountAccess';
 import { 
   subscribeContacts, 
   updateContactInFirestore, 
@@ -46,6 +49,9 @@ import { auditContactList } from './utils/contactVeracityAuditor';
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const [accessError, setAccessError] = useState('');
+  const [accessStatus, setAccessStatus] = useState<AccessStatus>();
+  const [enrolling, setEnrolling] = useState(false);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [contactsLoading, setContactsLoading] = useState(true);
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
@@ -82,11 +88,37 @@ export default function App() {
 
   // 1. Listen to Firebase Authentication State
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setCurrentUser(user);
-      setAuthLoading(false);
+    let version = 0;
+    let timer = 0;
+    const unsubscribe = onIdTokenChanged(auth, async (user) => {
+      const request = ++version;
+      window.clearTimeout(timer);
+      if (!user) {
+        setCurrentUser(null);
+        setAccessStatus(undefined);
+        setAccessError('');
+        setEnrolling(false);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const status = await accountAccess<AccessStatus>('status', {}, user);
+        if (request !== version) return;
+        setAccessStatus(status);
+        setAccessError('');
+        setCurrentUser(!status.enrolled || status.expiresAt > Date.now() ? user : null);
+        if (status.expiresAt > Date.now()) {
+          timer = window.setTimeout(() => setCurrentUser(null), status.expiresAt - Date.now());
+        }
+      } catch (error) {
+        if (request !== version) return;
+        setCurrentUser(null);
+        setAccessError((error as Error).message);
+      } finally {
+        if (request === version) setAuthLoading(false);
+      }
     });
-    return () => unsubscribe();
+    return () => { version++; window.clearTimeout(timer); unsubscribe(); };
   }, []);
 
   // 2. Subscribe to user's private Firestore contacts collection
@@ -236,9 +268,18 @@ export default function App() {
   }
 
   // Not logged in -> Show Google Authentication Screen
-  if (!currentUser) {
-    return <LoginScreen />;
+  if (accessError || enrolling || (!currentUser && accessStatus?.enrolled)) {
+    return <main className="grid min-h-screen place-items-center bg-zinc-950 px-4 text-white">
+      <div className="w-full max-w-md space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900 p-6 sm:p-8">
+        {accessError
+          ? <><p role="alert">{accessError}</p><button className="text-indigo-300" onClick={() => window.location.reload()}>Tentar novamente</button></>
+          : <PasskeyAccess enrollment={enrolling} user={currentUser ?? undefined}
+              onClose={enrolling ? () => setEnrolling(false) : undefined} />}
+        {!enrolling && <button className="block py-2 text-sm text-zinc-300" onClick={() => void logOut()}>Sair da conta</button>}
+      </div>
+    </main>;
   }
+  if (!currentUser) return <LoginScreen />;
 
   // Statistics calculation for sales overview
   const totalContacts = contacts.length;
@@ -265,6 +306,7 @@ export default function App() {
       <Navbar
         user={currentUser}
         contactCount={totalContacts}
+        onSecureAccess={accessStatus?.available && !accessStatus.enrolled ? () => setEnrolling(true) : undefined}
         onOpenSettings={() => setIsSettingsOpen(true)}
         viewMode={viewMode}
         onNavigateView={navigateToView}
