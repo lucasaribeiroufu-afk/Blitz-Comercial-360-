@@ -1,6 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {config} from '../blitz-ativa/config.js';
 import {discover} from '../blitz-ativa/discovery.js';
+import {summarizeProductivity} from '../blitz-ativa/sourceProductivity.js';
 import {createDiscoveryCache} from '../blitz-ativa/discoveryCache.js';
 import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
@@ -23,6 +24,7 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit
 }));
 report.searchEfficiency={discoveryElapsedMs,configuredConcurrency:authToken?2:1,cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
+report.sourceProductivity=summarizeProductivity(discovery.reports);
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
 report.sherlock={candidates:sherlockCandidates,reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
