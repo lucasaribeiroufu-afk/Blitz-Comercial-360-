@@ -30,34 +30,14 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
     if (response.status !== 200) throw Error(`PNCP HTTP ${response.status}`);
     return JSON.parse(response.body);
   }
-  for (const modality of [6,8,9]) {
-    let exhausted = false;
-    for (let page = 1; page <= options.pncpPages; page++) {
-      const params = new URLSearchParams({dataFinal:day(new Date(now + 30 * 86400000)),
-        codigoModalidadeContratacao:String(modality), pagina:String(page), tamanhoPagina:'50'});
-      if (!national) params.set('uf', uf);
-      const report = {source:'PNCP', modality, page, status:'collected', received:0};
-      try {
-        const response = await get('/api/consulta/v1/contratacoes/proposta?' + params);
-        const notices = response.data;
-        if (!Array.isArray(notices)) throw Error('Formato inesperado PNCP.');
-        report.received = notices.length;
-        // Prioritize notices with explicit product words; still sample generic titles.
-        const priority = notice => {
-          const title = String(notice.objetoCompra || '')+' '+String(notice.informacaoComplementar || '');
-          const tokens = new Set(words(title));
-          return words(options.query).filter(word=>tokens.has(word)).length;
-        };
-        const ordered = [...notices].sort((a,b)=>priority(b)-priority(a));
-        for (const notice of ordered) {
-          if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;break;}
+  async function scanNotice(notice,report) {
           const match = /^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
           const published = dateValue(notice.dataPublicacaoPncp);
           const proposalDeadline = dateValue(notice.dataEncerramentoProposta);
           const opening = dateValue(notice.dataAberturaProposta);
           if (!match || seen.has(match[0]) || !notice.orgaoEntidade?.razaoSocial ||
-              !Number.isFinite(published) || published > now || !(opening <= now && proposalDeadline > now) ||
-              (!national && (normalize(notice.unidadeOrgao?.municipioNome) !== normalize(parts[0]) || notice.unidadeOrgao?.ufSigla !== uf))) continue;
+              /cancelad|anulad|revogad|suspens|encerrad|homologad/i.test(notice.situacaoCompraNome || '') || !Number.isFinite(published) || published > now || !(opening <= now && proposalDeadline > now) ||
+              (!national && (normalize(notice.unidadeOrgao?.municipioNome) !== normalize(parts[0]) || notice.unidadeOrgao?.ufSigla !== uf))) return;
           seen.add(match[0]);
           // Fetch item text even when the generic procurement title omits the product.
           let itemEnd = false;
@@ -89,6 +69,53 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
             if (items.length < 50) {itemEnd = true; break;}
           }
           if (!itemEnd) report.itemsLimited = true;
+  }
+  // GPT-provided public PNCP links are hints, not evidence. Verify the official
+  // metadata and items directly before running the broad national scan.
+  const targets=new Map();
+  for(const source of options.sources || []){
+    try{
+      const u=new URL(source);
+      const m=/^\/(?:app\/)?editais\/(\d{14})\/(\d{4})\/(\d{1,9})\/?$/.exec(u.pathname);
+      if(u.origin==='https://pncp.gov.br' && !u.username && !u.password && m && Number(m[3])>0){
+        targets.set(`${m[1]}-1-${Number(m[3])}/${m[2]}`,`/api/pncp/v1/orgaos/${m[1]}/compras/${m[2]}/${Number(m[3])}`);
+      }
+    }catch{}
+  }
+  for(const [id,path] of [...targets].slice(0,3)){
+    const report={source:'PNCP',strategy:'direct_notice',noticeId:id,status:'collected',received:0};
+    try{
+      const notice=await get(path);
+      const parsed=/^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
+      if(!parsed || `${parsed[1]}-1-${Number(parsed[2])}/${parsed[3]}`!==id)throw Error('PNCP identity mismatch');
+      report.received=1;
+      await scanNotice(notice,report);
+    }catch(error){report.status='failed';report.reason=error.message;}
+    reports.push(report);
+    if(/HTTP (401|403|429)/.test(report.reason||''))return {records,reports};
+  }
+  for (const modality of [6,8,9]) {
+    let exhausted = false;
+    for (let page = 1; page <= options.pncpPages; page++) {
+      const params = new URLSearchParams({dataFinal:day(new Date(now + 30 * 86400000)),
+        codigoModalidadeContratacao:String(modality), pagina:String(page), tamanhoPagina:'50'});
+      if (!national) params.set('uf', uf);
+      const report = {source:'PNCP', modality, page, status:'collected', received:0};
+      try {
+        const response = await get('/api/consulta/v1/contratacoes/proposta?' + params);
+        const notices = response.data;
+        if (!Array.isArray(notices)) throw Error('Formato inesperado PNCP.');
+        report.received = notices.length;
+        // Prioritize notices with explicit product words; still sample generic titles.
+        const priority = notice => {
+          const title = String(notice.objetoCompra || '')+' '+String(notice.informacaoComplementar || '');
+          const tokens = new Set(words(title));
+          return words(options.query).filter(word=>tokens.has(word)).length;
+        };
+        const ordered = [...notices].sort((a,b)=>priority(b)-priority(a));
+        for (const notice of ordered) {
+          if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;break;}
+          await scanNotice(notice,report);
         }
         exhausted = notices.length < 50 || Number(response.totalPaginas) <= page;
       } catch (error) {report.status = 'failed'; report.reason = error.message;}

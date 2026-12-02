@@ -17,3 +17,23 @@ test('PNCP prioritizes relevant notice, keeps scanning after transient item erro
  assert.equal(r.records.length,1);assert.equal(r.records[0].estimatedTotalPrice,111500);
  assert.ok(r.reports.some(x=>x.itemFailures===1&&x.itemsLimited));
 });
+
+test('GPT PNCP seed verifies official identity and items before national scan',async()=>{
+ const calls=[];
+ const read=async url=>{
+  const u=new URL(url);calls.push(u.pathname);
+  if(u.pathname.endsWith('/compras/2026/2'))return {status:200,body:JSON.stringify(notice(2,'Produtos químicos'))};
+  if(u.pathname.endsWith('/compras/2026/2/itens'))return {status:200,body:JSON.stringify([{numeroItem:6,descricao:'Sulfato de alumínio líquido isento de ferro',quantidade:25000,unidadeMedida:'kg',valorUnitarioEstimado:4.46}])};
+  return {status:200,body:JSON.stringify({data:[],totalPaginas:0})};
+ };
+ const result=await procurement({location:'Brasil',query:'sulfato de alumínio líquido isento de ferro',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2','https://other.example/app/editais/12345678000199/2026/3'],pncpPages:1},{read,now,delayMs:0});
+ assert.equal(calls[0],'/api/pncp/v1/orgaos/12345678000199/compras/2026/2');
+ assert.equal(calls[1],calls[0]+'/itens');
+ assert.equal(result.records.length,1);
+ assert.equal(result.reports[0].strategy,'direct_notice');
+ assert.equal(result.records[0].quantity,25000);
+});
+test('GPT PNCP seed rejects mismatching official identity',async()=>{
+ const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>({status:200,body:JSON.stringify(url.includes('/compras/')?notice(3,'Sulfato'):{data:[],totalPaginas:0})})});
+ assert.equal(result.records.length,0);assert.equal(result.reports[0].status,'failed');
+});
