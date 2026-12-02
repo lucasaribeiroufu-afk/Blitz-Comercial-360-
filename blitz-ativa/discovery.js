@@ -44,7 +44,7 @@ export function discoveryPlan(input) {
 
 // Search results supply discovery URLs only. Qualification always reads the original page.
 export async function discover(input, {read = rawRead, deadline = Infinity,
-  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100} = {}) {
+  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache} = {}) {
   const reports = [], candidates = new Map();
   const groups = [];
   const engine = searxUrl ? 'SearXNG configurado' : 'Mwmbl público';
@@ -69,11 +69,19 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         url.pathname = '/search';url.searchParams.set('format','json');url.searchParams.set('language','pt-BR');
       }
       url.searchParams.set('q',search.query);
+      const cached = cache?.get(url.href);
+      let data;
+      if (cached) {
+        data=cached.data;report.retrievedAt=cached.retrievedAt;report.cacheHit=true;
+      } else {
       const response = await read(url.href,{timeout:Math.max(1,Math.min(searxUrl ? 16000 : 3500,deadline-Date.now())),
         ...(searxUrl && authToken ? {authorization:`Bearer ${authToken}`} : {})});
       if (response.status !== 200) throw Error(`HTTP ${response.status}`);
-      const data = JSON.parse(response.body);
+      data = JSON.parse(response.body);
       if (!Array.isArray(data.results)) throw Error('Resposta de descoberta inválida.');
+      cache?.set(url.href,data,report.retrievedAt);
+      report.cacheHit=false;
+      }
       const group = [];
       report.examined = Math.min(20,data.results.length);
       for (const item of data.results.slice(0,20)) {
