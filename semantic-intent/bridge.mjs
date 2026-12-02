@@ -45,6 +45,12 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
 report.searchEfficiency={readiness,fallback:discovery.fallback||{attempted:false},discoveryElapsedMs,configuredConcurrency:authToken?2:1,cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
 report.sourceProductivity=summarizeProductivity(discovery.reports);
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
-report.sherlock={candidates:sherlockCandidates,reviewRequired:true,transmitted:false};
+// Separate institutional leads from demand-confirmed opportunities. No individual contact data in CI reports.
+const corporateResearchQueue=result.records.filter(x=>x.recordType==='potential_company'&&x.name&&x.evidence?.name?.sourceUrl).map(x=>({
+ businessName:x.name,region:x.location||null,product:input.query,evidenceUrl:x.evidence.name.sourceUrl,website:x.website||null,
+ status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:'unverified',
+ requiredChannels:['whatsapp','instagram','email'],reviewRequired:true
+}));
+report.sherlock={candidates:sherlockCandidates,researchQueue:corporateResearchQueue,reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
