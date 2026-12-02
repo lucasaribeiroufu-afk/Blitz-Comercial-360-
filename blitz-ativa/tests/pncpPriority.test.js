@@ -56,3 +56,15 @@ test('PNCP rejects redirects to other origins or resources',async()=>{
  }});
  assert.equal(result.records.length,0);assert.equal(result.reports[0].status,'failed');assert.ok(calls.every(u=>u.startsWith('https://pncp.gov.br/')));
 });
+
+test('PNCP accepts same-origin gateway alias only for identical resource',async()=>{
+ const calls=[];
+ const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>{
+ calls.push(url);
+ if(url.includes('/api/pncp/')&&url.endsWith('/compras/2026/2'))return {status:301,headers:{location:url.replace('/api/pncp/','/pncp-api/')}};
+ if(url.includes('/pncp-api/'))return {status:200,body:JSON.stringify(notice(2,'Sulfato'))};
+ if(url.includes('/itens'))return {status:200,body:JSON.stringify([{numeroItem:1,descricao:'Sulfato'}])};
+ return {status:200,body:JSON.stringify({data:[],totalPaginas:0})};
+ }});
+ assert.equal(result.records.length,1);assert.ok(calls[1].includes('/pncp-api/'));
+});

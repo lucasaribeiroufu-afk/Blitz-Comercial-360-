@@ -32,12 +32,13 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
         const location=response.headers?.location;
         if(typeof location!=='string'||redirects===2)throw Error('PNCP redirect unavailable');
         const target=new URL(location,url);
-        if(target.origin!=='https://pncp.gov.br'||target.username||target.password||target.search!==url.search||target.pathname.replace(/\/$/,'')!==url.pathname.replace(/\/$/,''))throw Error('PNCP redirect rejected');
+        const resource=p=>p.replace(/^\/pncp-api\//,'/api/pncp/').replace(/\/$/,'');
+        if(target.origin!=='https://pncp.gov.br'||target.username||target.password||target.search!==url.search||resource(target.pathname)!==resource(url.pathname))throw Error('PNCP redirect rejected');
         url=target;continue;
       }
       if(response.status===204)return {data:[],totalPaginas:0};
       if(response.status!==200)throw Error(`PNCP HTTP ${response.status}`);
-      return JSON.parse(response.body);
+      try{return JSON.parse(response.body);}catch{throw Error("PNCP invalid JSON");}
     }
   }
   async function scanNotice(notice,report) {
@@ -58,6 +59,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
             catch(error) {
               report.itemFailures=(report.itemFailures||0)+1;
               report.itemsLimited=true;
+              report.itemDiagnostic=error.message;
               if(/HTTP (401|403|429)/.test(error.message)) throw error;
               break;
             }
