@@ -46,11 +46,20 @@ report.searchEfficiency={readiness,fallback:discovery.fallback||{attempted:false
 report.sourceProductivity=summarizeProductivity(discovery.reports);
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
 // Separate institutional leads from demand-confirmed opportunities. No individual contact data in CI reports.
+function classifySource(record) {
+ const name=String(record.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const url=new URL(record.evidence.name.sourceUrl);
+ const path=url.pathname.toLowerCase();
+ if(/\b(portal|licitacao nacional|revista|diretorio)\b/.test(name)||/\/fornecedores\/produtos\//.test(path)) return 'information_intermediary';
+ if(/(^|\.)gov\.br$/.test(url.hostname)&&/licitac|pregao|aquisic/.test(path)) return 'institutional_notice_source';
+ if(/\/produtos?\//.test(path)) return 'possible_supplier';
+ return 'unverified';
+}
 const corporateResearchQueue=result.records.filter(x=>x.recordType==='potential_company'&&x.name&&x.evidence?.name?.sourceUrl).map(x=>({
  businessName:x.name,region:x.location||null,product:input.query,evidenceUrl:x.evidence.name.sourceUrl,website:x.website||null,
- status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:'unverified',
+ status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:classifySource(x),
  requiredChannels:['whatsapp','instagram','email'],reviewRequired:true
 }));
-report.sherlock={candidates:sherlockCandidates,researchQueue:corporateResearchQueue,reviewRequired:true,transmitted:false};
+report.sherlock={candidates:sherlockCandidates,researchQueue:corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary'),informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
