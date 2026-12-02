@@ -37,3 +37,22 @@ test('GPT PNCP seed rejects mismatching official identity',async()=>{
  const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>({status:200,body:JSON.stringify(url.includes('/compras/')?notice(3,'Sulfato'):{data:[],totalPaginas:0})})});
  assert.equal(result.records.length,0);assert.equal(result.reports[0].status,'failed');
 });
+
+test('PNCP permits only bounded same-resource HTTPS redirects',async()=>{
+ const calls=[];
+ const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>{
+  calls.push(url);
+  if(url.endsWith('/compras/2026/2'))return {status:301,headers:{location:url+'/'}};
+  if(url.endsWith('/compras/2026/2/'))return {status:200,body:JSON.stringify(notice(2,'Sulfato'))};
+  if(url.includes('/itens'))return {status:200,body:JSON.stringify([{numeroItem:1,descricao:'Sulfato'}])};
+  return {status:200,body:JSON.stringify({data:[],totalPaginas:0})};
+ }});
+ assert.equal(result.records.length,1);assert.equal(calls[1],calls[0]+'/');
+});
+test('PNCP rejects redirects to other origins or resources',async()=>{
+ const calls=[];
+ const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>{
+ calls.push(url);return url.includes('/compras/')?{status:301,headers:{location:'https://other.example/private'}}:{status:200,body:JSON.stringify({data:[],totalPaginas:0})};
+ }});
+ assert.equal(result.records.length,0);assert.equal(result.reports[0].status,'failed');assert.ok(calls.every(u=>u.startsWith('https://pncp.gov.br/')));
+});

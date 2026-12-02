@@ -22,13 +22,23 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
   if (!national && !(parts.length === 2 && /^(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)$/.test(uf)))
     throw Error('Para PNCP use Brasil ou Cidade, UF.');
   async function get(path) {
-    if (requests >= 40 || Date.now() >= deadline) throw Error('Limite de 40 requisições ou 120 segundos PNCP atingido.');
-    if (requests++) await sleep(delayMs);
-    if(Date.now() >= deadline) throw Error('Janela de coleta PNCP esgotada.');
-    const response = await read('https://pncp.gov.br' + path,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
-    if (response.status === 204) return {data:[], totalPaginas:0};
-    if (response.status !== 200) throw Error(`PNCP HTTP ${response.status}`);
-    return JSON.parse(response.body);
+    let url=new URL(path,'https://pncp.gov.br');
+    for(let redirects=0;redirects<=2;redirects++){
+      if (requests >= 40 || Date.now() >= deadline) throw Error('Limite de 40 requisições ou 120 segundos PNCP atingido.');
+      if (requests++) await sleep(delayMs);
+      if(Date.now() >= deadline) throw Error('Janela de coleta PNCP esgotada.');
+      const response=await read(url.href,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
+      if([301,302,307,308].includes(response.status)){
+        const location=response.headers?.location;
+        if(typeof location!=='string'||redirects===2)throw Error('PNCP redirect unavailable');
+        const target=new URL(location,url);
+        if(target.origin!=='https://pncp.gov.br'||target.username||target.password||target.search!==url.search||target.pathname.replace(/\/$/,'')!==url.pathname.replace(/\/$/,''))throw Error('PNCP redirect rejected');
+        url=target;continue;
+      }
+      if(response.status===204)return {data:[],totalPaginas:0};
+      if(response.status!==200)throw Error(`PNCP HTTP ${response.status}`);
+      return JSON.parse(response.body);
+    }
   }
   async function scanNotice(notice,report) {
           const match = /^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
