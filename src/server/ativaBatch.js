@@ -15,6 +15,7 @@ export async function collectAtivaBatch(job, deps = {}) {
   const resumeDiscovery = input.discover && input.wide && previous.batches < 10 && previous.pages < 120 && job.report?.discovery?.hasMore === true;
   const discovery = (!refreshDiscovery && !resumeDiscovery && job.report?.discovery) || (input.discover ? await (deps.ativaDiscover || discover)(input,{
     deadline:Math.min(deadline-10000,Date.now()+22000),read:deps.ativaRead || rawRead,authToken:deps.authToken,cursor:resumeDiscovery && !refreshDiscovery ? job.report.discovery.nextCursor : 0,
+    productivityHistory:job.productivityHistory || [],
     planId:resumeDiscovery && !refreshDiscovery ? job.report.discovery.planId : undefined,
     retryCursors:resumeDiscovery && !refreshDiscovery ? job.report.discovery.retryCursors : [],
   }) : {sources:[],candidates:[],reports:[]});
