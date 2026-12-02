@@ -100,8 +100,8 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       blocked = report.status === 'blocked';
       // Stop on access or quota refusal; continue independent queries on transient errors.
       if (blocked) break;
-      retryCursors.push(start+index);
-      nextCursor = start+index+1;
+      if(!retryCursors.includes(position))retryCursors.push(position);
+      nextCursor = Math.max(nextCursor,position+1);
     }
   }
   const ranked = [...new Set(Array.from({length:20},(_,index)=>groups.map(group=>group[index])).flat().filter(Boolean))].slice(0,20);
