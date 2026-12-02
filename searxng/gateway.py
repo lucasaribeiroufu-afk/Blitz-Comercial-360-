@@ -27,7 +27,11 @@ def bridge_subject(token):
         or claims['ref'] != 'refs/heads/main'
         or claims['workflow_ref'] != GITHUB_REPO + '/.github/workflows/gpt-bridge.yml@refs/heads/main'
         or claims['event_name'] not in ('push','workflow_dispatch')
-        or claims['sub'] != 'repo:' + GITHUB_REPO + ':ref:refs/heads/main'):
+        or not isinstance(claims['sub'], str)
+        or len(claims['sub'].split(':')) != 4
+        or claims['sub'].split(':')[0] != 'repo'
+        or not claims['sub'].split(':')[1]
+        or claims['sub'].split(':')[2:] != ['ref', claims['ref']]):
         raise jwt.InvalidTokenError('Unauthorized bridge identity')
     return 'github-bridge:1370352654'
 
