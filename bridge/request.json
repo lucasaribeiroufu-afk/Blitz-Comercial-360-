@@ -1,16 +1,14 @@
 {
   "version": 1,
-  "id": "sulfato-liquido-isento-ferro-002",
+  "id": "sulfato-liquido-isento-ferro-003",
   "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
     "sulfato de alumínio líquido sem ferro",
-    "sulfato de alumínio líquido ferro isento",
-    "sulfato de alumínio líquido para tratamento de água industrial",
-    "sulfato de alumínio líquido para piscinas",
-    "coagulante líquido à base de sulfato de alumínio"
+    "sulfato de alumínio líquido não férrico",
+    "sulfato de alumínio líquido isento de ferro para tratamento de água"
   ],
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 4
+  "cursor": 0
 }
