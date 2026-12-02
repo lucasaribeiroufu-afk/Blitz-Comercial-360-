@@ -14,3 +14,11 @@ test('free product search retains generic behavior and broad procurement query i
  assert.equal(discoveryRelevant('Tinta térmica',{query:'tinta térmica'}),true);
  assert.equal(discoveryRelevant('Sulfato de alumínio',{query:'tinta térmica'}),false);
 });
+
+test('chemical discovery accepts explicit equivalent names but not adjacent chemicals',()=>{
+ for(const name of ['Sulfato alumínico','Aluminium sulfate','Aluminum sulfate']){
+  assert.equal(discoveryRelevant(name,input),true);
+  assert.equal(productRelevant(name,input),false);
+ }
+ for(const name of ['Sulfato de cobre','Policloreto de alumínio','Aluminum chloride','Sulfato ferroso'])assert.equal(discoveryRelevant(name,input),false);
+});
