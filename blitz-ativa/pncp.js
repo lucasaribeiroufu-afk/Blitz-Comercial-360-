@@ -42,7 +42,15 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
         const notices = response.data;
         if (!Array.isArray(notices)) throw Error('Formato inesperado PNCP.');
         report.received = notices.length;
-        for (const notice of notices) {
+        // Prioritize notices with explicit product words; still sample generic titles.
+        const priority = notice => {
+          const title = String(notice.objetoCompra || '')+' '+String(notice.informacaoComplementar || '');
+          const tokens = new Set(words(title));
+          return words(options.query).filter(word=>tokens.has(word)).length;
+        };
+        const ordered = [...notices].sort((a,b)=>priority(b)-priority(a));
+        for (const notice of ordered) {
+          if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;break;}
           const match = /^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
           const published = dateValue(notice.dataPublicacaoPncp);
           const deadline = dateValue(notice.dataEncerramentoProposta);
@@ -55,10 +63,17 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
           let itemEnd = false;
           for (let itemPage = 1; itemPage <= 3; itemPage++) {
             const path = `/api/pncp/v1/orgaos/${match[1]}/compras/${match[3]}/${Number(match[2])}`;
-            const payload = await get(path + `/itens?pagina=${itemPage}&tamanhoPagina=50`);
+            let payload;
+            try {payload = await get(path + `/itens?pagina=${itemPage}&tamanhoPagina=50`);}
+            catch(error) {
+              report.itemFailures=(report.itemFailures||0)+1;
+              report.itemsLimited=true;
+              if(/HTTP (401|403|429)/.test(error.message)) throw error;
+              break;
+            }
             const items = Array.isArray(payload) ? payload : payload.data;
             if (!Array.isArray(items)) throw Error('Itens PNCP em formato inesperado.');
-            for (const item of items.filter(item => matchesProduct(item.descricao || '', options.query)
+            for (const item of items.filter(item => [options.query,...(options.alternatives||[])].some(query=>matchesProduct(item.descricao || '', query))
               && !/cancelad|anulad|revogad|homologad|fracassad|desert/i.test(item.situacaoCompraItemNome || ''))) {
               const intent = String(item.descricao);
               const sourceUrl = `https://pncp.gov.br/app/editais/${match[1]}/${match[3]}/${Number(match[2])}`;
@@ -67,7 +82,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
                 location:[notice.unidadeOrgao?.municipioNome, notice.unidadeOrgao?.ufSigla].filter(Boolean).join(' - '),
                 intent, matchedProduct:options.query, publishedAt:new Date(published).toISOString(),
                 proposalDeadline:new Date(deadline).toISOString(), proposalChannel:notice.linkSistemaOrigem || '',
-                quantity:item.quantidade, unit:item.unidadeMedida, platform:'website',
+                quantity:item.quantidade, unit:item.unidadeMedida, estimatedUnitPrice:item.valorUnitarioEstimado, estimatedTotalPrice:item.valorTotal, platform:'website',
                 verificationStatus:'source_observed', evidence:{intent:{value:intent, excerpt:intent,
                   source:'PNCP · item de contratação com prazo aberto', sourceUrl, retrievedAt:new Date(now).toISOString()}}});
             }
