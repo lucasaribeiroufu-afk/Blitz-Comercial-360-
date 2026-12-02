@@ -1,6 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {config} from '../blitz-ativa/config.js';
 import {discover} from '../blitz-ativa/discovery.js';
+import {createDiscoveryCache} from '../blitz-ativa/discoveryCache.js';
 import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
@@ -8,7 +9,8 @@ if(request.version!==1||typeof request.product!=='string') throw Error('Invalid 
 const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],maxPages:12,maxDepth:1});
 const deadline=Date.now()+90000;
 const authToken=process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN;
-const discovery=await discover(input,{deadline:Date.now()+35000,maxQueries:4,cursor:Number.isInteger(request.cursor)?request.cursor:0,planId:request.planId,retryCursors:request.retryCursors,...(!authToken?{searxUrl:''}:{authToken})});
+const cache=createDiscoveryCache();
+const discovery=await discover(input,{cache,deadline:Date.now()+35000,maxQueries:4,cursor:Number.isInteger(request.cursor)?request.cursor:0,planId:request.planId,retryCursors:request.retryCursors,...(!authToken?{searxUrl:''}:{authToken})});
 const [result,youtube]=await Promise.all([run(input,{deadline,discover:async()=>discovery}),collectYoutube({...input,sources:[...new Set([...input.sources,...discovery.sources])]},{deadline:Date.now()+65000})]);
 const report={version:1,requestId:request.id||null,product:input.query,region:input.location,state:result.report.state,counts:{records:result.records.length+youtube.records.length,discovered:discovery.sources.length},coverage:{planId:discovery.planId,planReset:discovery.planReset,retryCursors:discovery.retryCursors,nextCursor:discovery.nextCursor,totalQueries:discovery.totalQueries,hasMore:discovery.hasMore,blocked:discovery.blocked},discovery:discovery.reports.map(({source,status,purpose,received,reason,examined,accepted,discardedInvalid,discardedIrrelevant,discardedFormat})=>({source,status,purpose,received:received??0,examined:examined??0,accepted:accepted??0,discardedInvalid:discardedInvalid??0,discardedIrrelevant:discardedIrrelevant??0,discardedFormat:discardedFormat??0,diagnostic: reason==='Parte dos mecanismos de pesquisa está indisponível.' ? 'partial_engine_availability' : /^HTTP [0-9]{3}$/.test(reason||'') ? reason : reason==='Tempo limite da fonte.' ? 'upstream_timeout' : reason ? 'discovery_error' : null})),officialOpportunities:result.records.filter(x=>x.proposalDeadline&&x.cnpj).map(x=>({name:x.name,cnpj:x.cnpj,location:x.location,intent:x.intent,sourceUrl:x.profileUrl,proposalDeadline:x.proposalDeadline,quantity:x.quantity,unit:x.unit,evidence:x.evidence})),officialReports:result.report.reports.filter(x=>x.source==='PNCP').map(x=>({status:x.status,received:x.received??0,modality:x.modality,page:x.page,diagnostic:/PNCP HTTP \d{3}/.test(x.reason||'')?x.reason:x.reason==='Tempo limite da fonte.'?'upstream_timeout':x.reason==='Tipo de conteúdo fora do escopo.'?'unsupported_content':x.reason?'collection_error':null})),youtube:{qualified:youtube.records.length,requests:youtube.requests??0,pending:youtube.pending?.length??0,reports:youtube.reports.map(x=>({source:x.source,status:x.status,received:x.received??0,evaluated:x.evaluated??0,qualified:x.qualified??0,diagnostic:x.status==='not_configured'?'missing_server_key':null}))},paidProviderCalls:0,reviewRequired:true};
 // Export only institutional purchase candidates. Human review is required before Sherlock ingestion.
@@ -18,6 +20,7 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  observedAt:x.evidence?.intent?.retrievedAt||new Date().toISOString(),evidence:x.intent,
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit
 }));
+report.searchEfficiency={cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
 report.sherlock={candidates:sherlockCandidates,reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
