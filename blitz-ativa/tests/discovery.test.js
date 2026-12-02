@@ -121,3 +121,12 @@ test('search-engine drift cannot queue unrelated sources even when the engine re
   assert.deepEqual(result.sources,['https://paint.example/impermeabilizantes']);
   assert.equal(result.reports[0].discardedIrrelevant,1);
 });
+
+ test('semantic discovery covers pet synonyms and adjacent floor safety problems',()=>{
+ const pet=discoveryPlan(config({query:'shampoo para cachorro',audience:'both'}));
+ assert.ok(pet.some(x=>x.semanticTerm==='shampoo pet'));
+ assert.ok(!pet.some(x=>x.semanticTerm?.includes('embarque')));
+ const floor=discoveryPlan(config({query:'antiderrapante',audience:'both',wide:true}));
+ assert.ok(floor.some(x=>x.semanticTerm?.includes('bicicleta')));
+ assert.ok(floor.some(x=>x.semanticTerm?.includes('embarque')));
+ });

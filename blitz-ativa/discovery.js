@@ -1,3 +1,4 @@
+import {adaptivePlan} from '../semantic-intent/adaptive.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
 import {productRelevant} from './relevance.js';
@@ -18,17 +19,23 @@ export function discoveryPlan(input) {
     b2c:[consumerDemand,social,regional,{purpose:'experiences', query:`${input.query} (site:reclameaqui.com.br OR "usei e gostei" OR "não funcionou")`}],
     both:[companyDemand,consumerDemand,regional,social],
   };
-  const plan = plans[input.audience];
+  const base = plans[input.audience];
+  const semantic = adaptivePlan({product:input.query,region,mode:input.wide ? 'expanded' : 'auto',maxQueries:28});
+  const additions = semantic.queries.filter(row=>row.term !== input.query).map(row=>({purpose:`semantic_${row.dimension}`,query:row.query,semanticTerm:row.term,sector:row.sector}));
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions,...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
 // Search results supply discovery URLs only. Qualification always reads the original page.
 export async function discover(input, {read = rawRead, deadline = Infinity,
-  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4} = {}) {
+  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0} = {}) {
   const reports = [], candidates = new Map();
   const groups = [];
   const engine = searxUrl ? 'SearXNG configurado' : 'Mwmbl público';
-  const plan = discoveryPlan(input).slice(0,searxUrl ? maxQueries : Math.min(2,maxQueries));
+  const fullPlan = discoveryPlan(input);
+  const start = Number.isInteger(cursor) ? Math.max(0,Math.min(cursor,fullPlan.length)) : 0;
+  const plan = fullPlan.slice(start,start+(searxUrl ? maxQueries : Math.min(2,maxQueries)));
+  let nextCursor = start, blocked = false;
   for (const [index, search] of plan.entries()) {
     if (Date.now()+1500 >= deadline) {reports.push({source:engine,status:'limited',reason:'Janela de descoberta esgotada.'});break;}
     if (index) await sleep(1100);
@@ -41,7 +48,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         url.pathname = '/search';url.searchParams.set('format','json');url.searchParams.set('language','pt-BR');
       }
       url.searchParams.set('q',search.query);
-      const response = await read(url.href,{timeout:Math.max(1,Math.min(searxUrl ? 8000 : 3500,deadline-Date.now())),
+      const response = await read(url.href,{timeout:Math.max(1,Math.min(searxUrl ? 16000 : 3500,deadline-Date.now())),
         ...(searxUrl && authToken ? {authorization:`Bearer ${authToken}`} : {})});
       if (response.status !== 200) throw Error(`HTTP ${response.status}`);
       const data = JSON.parse(response.body);
@@ -50,7 +57,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       for (const item of data.results.slice(0,20)) {
         try {
           const link = canonicalUrl(item.url);
-          if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,input)) {
+          if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
           if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) continue;
@@ -60,17 +67,19 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         } catch { /* Unusable destinations never enter the collection queue. */ }
       }
       groups.push(group);
+      nextCursor = start+index+1;
       report.status = 'collected';report.received = data.results.length;
       if (data.unresponsive_engines?.length) {report.status='limited';report.reason='Parte dos mecanismos de pesquisa está indisponível.';}
     } catch (error) {
       report.status = /HTTP (401|403|429)/.test(error.message) ? 'blocked' : 'failed';
       report.reason = error.message;
+      blocked = report.status === 'blocked';
       // A refused quota/access request is not retried against another identity or endpoint.
       break;
     }
   }
   const ranked = [...new Set(Array.from({length:20},(_,index)=>groups.map(group=>group[index])).flat().filter(Boolean))].slice(0,20);
-  return {relevanceVersion:1,sources:ranked,candidates:ranked.map(url=>candidates.get(url)),reports,
+  return {relevanceVersion:1,nextCursor,totalQueries:fullPlan.length,hasMore:!blocked && nextCursor<fullPlan.length,blocked,sources:ranked,candidates:ranked.map(url=>candidates.get(url)),reports,
     coverage:searxUrl ? 'Índice do SearXNG configurado, incluindo consultas por redes e experiências.' :
       'Índice público Mwmbl com cobertura limitada. Acesso anônimo sujeito à quota e disponibilidade do serviço. SearXNG próprio amplia as consultas.'};
 }
