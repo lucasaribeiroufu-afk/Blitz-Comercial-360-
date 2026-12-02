@@ -12,10 +12,10 @@ export function matchesProduct(text, query) {
     (word.endsWith('s') && tokens.has(word.slice(0, -1))));
 }
 
-export async function procurement(options, {read = rawRead, now = Date.now(), delayMs = 1000} = {}) {
+export async function procurement(options, {read = rawRead, now = Date.now(), delayMs = 1000, deadline: outerDeadline = Infinity} = {}) {
   const records = [], reports = [], seen = new Set();
   let requests = 0;
-  const deadline = Date.now() + 120000;
+  const deadline = Math.min(Date.now() + 120000,outerDeadline);
   const parts = options.location.split(/[,\-]/).map(part => part.trim()).filter(Boolean);
   const national = normalize(options.location) === 'brasil';
   const uf = parts.at(-1)?.toUpperCase();
@@ -24,6 +24,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
   async function get(path) {
     if (requests >= 40 || Date.now() >= deadline) throw Error('Limite de 40 requisições ou 120 segundos PNCP atingido.');
     if (requests++) await sleep(delayMs);
+    if(Date.now() >= deadline) throw Error('Janela de coleta PNCP esgotada.');
     const response = await read('https://pncp.gov.br' + path,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
     if (response.status === 204) return {data:[], totalPaginas:0};
     if (response.status !== 200) throw Error(`PNCP HTTP ${response.status}`);
