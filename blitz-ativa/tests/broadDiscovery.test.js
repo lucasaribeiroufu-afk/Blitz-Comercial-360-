@@ -10,7 +10,7 @@ test('broad discovery retains relevant incomplete descriptions without relaxing 
  assert.equal(discoveryRelevant('Aquisição de sulfato de cobre',input),false);
 });
 test('free product search retains generic behavior and broad procurement query is prioritized',()=>{
- assert.equal(discoveryPlan(input)[0].purpose,'broad_procurement_discovery');
+ assert.equal(discoveryPlan(input)[2].purpose,'broad_procurement_discovery');
  assert.equal(discoveryRelevant('Tinta térmica',{query:'tinta térmica'}),true);
  assert.equal(discoveryRelevant('Sulfato de alumínio',{query:'tinta térmica'}),false);
 });

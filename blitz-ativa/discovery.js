@@ -43,7 +43,7 @@ export function discoveryPlan(input) {
   const problemQueries=problem?channels.slice(0,5).map(([channel,site])=>({purpose:'problem_'+channel,query:problem.query+' '+site,semanticTerm:problem.term})):[];
   const core=semanticCore(input.query);
   const broad = core && input.audience!=='b2c' ? [{purpose:'broad_procurement_discovery',query:['"'+core+'"',region,'(edital OR pregão OR aquisição OR cotação)'].filter(Boolean).join(' ')}] : [];
-  const plan = [...broad,...base.slice(0,input.audience === 'both' ? 2 : 1),...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...broad,...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
