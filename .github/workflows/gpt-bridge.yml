@@ -2,10 +2,11 @@ name: GPT Blitz bridge
 on:
   push:
     branches: [main]
-    paths: ['bridge/request.json']
+    paths: ['bridge/request.json', '.github/workflows/gpt-bridge.yml']
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write
 concurrency:
   group: gpt-blitz-bridge
   cancel-in-progress: false
@@ -21,9 +22,14 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - run: node semantic-intent/bridge.mjs bridge/request.json bridge-report.json
-        env:
-          BLITZ_ATIVA_SEARXNG_AUTH_TOKEN: ${{ secrets.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN }}
+      - name: Authenticated search
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(curl --fail --silent --show-error -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=blitz-searxng-bridge" | jq -er '.value')"
+          echo "::add-mask::$token"
+          BLITZ_ATIVA_SEARXNG_AUTH_TOKEN="$token" node semantic-intent/bridge.mjs bridge/request.json bridge-report.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: bridge-report
