@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {prioritizePlan} from './sourceProductivity.js';
 import {adaptivePlan} from '../semantic-intent/adaptive.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
@@ -44,11 +45,11 @@ export function discoveryPlan(input) {
 
 // Search results supply discovery URLs only. Qualification always reads the original page.
 export async function discover(input, {read = rawRead, deadline = Infinity,
-  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache, concurrency = 1} = {}) {
+  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache, concurrency = 1, productivityHistory = []} = {}) {
   const reports = [], candidates = new Map();
   const groups = [];
   const engine = searxUrl ? 'SearXNG configurado' : 'Mwmbl público';
-  const fullPlan = discoveryPlan(input);
+  const fullPlan = prioritizePlan(discoveryPlan(input),productivityHistory,input.audience==='both'?2:1);
   const planId = createHash('sha256').update(JSON.stringify(fullPlan)).digest('hex');
   const changed = previousPlanId != null && previousPlanId !== planId;
   const start = !changed && Number.isInteger(cursor) ? Math.max(0,Math.min(cursor,fullPlan.length)) : 0;
