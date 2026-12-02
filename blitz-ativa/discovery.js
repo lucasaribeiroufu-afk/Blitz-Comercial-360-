@@ -40,7 +40,7 @@ export function discoveryPlan(input) {
   const channelQueries=channels.map(([channel,site])=>({purpose:'channel_'+channel,query:regionalProduct+' '+site+' '+intent}));
   const problem=semantic.queries.find(row=>row.dimension==='problem');
   const problemQueries=problem?channels.slice(0,5).map(([channel,site])=>({purpose:'problem_'+channel,query:problem.query+' '+site,semanticTerm:problem.term})):[];
-  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions.slice(0,2),...channelQueries,...additions.slice(2),...problemQueries,...marketDemandQueries(input),...base.slice(input.audience === 'both' ? 2 : 1)];
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
