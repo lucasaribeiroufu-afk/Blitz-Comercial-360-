@@ -81,3 +81,10 @@ test('PNCP missing redirect location allows only a single canonical slash probe'
  assert.equal(result.records.length,1);
  assert.equal(calls[1],calls[0]+'/');
 });
+
+test('PNCP consultation metadata fallback is bounded and verifies exact notice identity',async()=>{
+ const calls=[];
+ const read=async url=>{calls.push(url);if(url.includes('/api/pncp/')&&!url.includes('/itens')&&url.includes('/compras/'))return {status:404,headers:{}};if(url.includes('/api/consulta/')&&url.includes('/compras/'))return {status:200,body:JSON.stringify(notice(2,'Sulfato'))};if(url.includes('/itens'))return {status:200,body:JSON.stringify([{numeroItem:1,descricao:'Sulfato'}])};return {status:200,body:JSON.stringify({data:[],totalPaginas:0})};};
+ const r=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,read,delayMs:0});
+ assert.equal(r.records.length,1);assert.equal(r.reports[0].metadataRoute,'consulta_fallback');assert.ok(calls.every(u=>new URL(u).origin==='https://pncp.gov.br'));
+});

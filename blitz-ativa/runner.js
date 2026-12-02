@@ -6,7 +6,7 @@ export async function run(input, deps = {}) {
   const discovery = input.discover ? await (deps.discover || discover)(input,deps) : {sources:[],candidates:[],reports:[]};
   const sources = [...new Set([...input.sources,...discovery.sources])].slice(0,20);
   const webTask = sources.length ? crawl({...input,sources}, deps) : Promise.resolve({records:[], pages:[], limited:false});
-  const officialTask = input.pncp && input.audience !== 'b2c' ? procurement(input,deps).catch(error=>({records:[],reports:[{source:'PNCP',status:'failed',reason:error.message}]})) : Promise.resolve({records:[],reports:[]});
+  const officialTask = input.pncp && input.audience !== 'b2c' ? procurement(input,{...deps,deadline:deps.pncpDeadline??deps.deadline}).catch(error=>({records:[],reports:[{source:'PNCP',status:'failed',reason:error.message}]})) : Promise.resolve({records:[],reports:[]});
   const [web,official] = await Promise.all([webTask,officialTask]);
   const allRecords = [...new Map([...web.records, ...official.records].map(record => [record.key, record])).values()];
   const records = allRecords.slice(0, 100);

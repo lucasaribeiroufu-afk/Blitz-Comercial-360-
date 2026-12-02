@@ -107,7 +107,14 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
   for(const [id,path] of [...targets].slice(0,3)){
     const report={source:'PNCP',strategy:'direct_notice',noticeId:id,status:'collected',received:0};
     try{
-      const notice=await get(path);
+      let notice;
+      try { notice=await get(path); }
+      catch(error) {
+        // Probe the official consultation API only for a failed route, not access refusals.
+        if(!/PNCP (?:HTTP (?:404|405)|redirect missing location|redirect limit)/.test(error.message))throw error;
+        notice=await get(path.replace('/api/pncp/v1/','/api/consulta/v1/'));
+        report.metadataRoute='consulta_fallback';
+      }
       const parsed=/^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
       if(!parsed || `${parsed[1]}-1-${Number(parsed[2])}/${parsed[3]}`!==id)throw Error('PNCP identity mismatch');
       report.received=1;
@@ -136,7 +143,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
         };
         const ordered = [...notices].sort((a,b)=>priority(b)-priority(a));
         for (const notice of ordered) {
-          if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;break;}
+          if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;report.itemDiagnostic='PNCP budget exhausted';break;}
           await scanNotice(notice,report);
         }
         exhausted = notices.length < 50 || Number(response.totalPaginas) <= page;
