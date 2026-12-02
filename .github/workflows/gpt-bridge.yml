@@ -1,0 +1,31 @@
+name: GPT Blitz bridge
+on:
+  push:
+    branches: [main]
+    paths: ['bridge/request.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gpt-blitz-bridge
+  cancel-in-progress: false
+jobs:
+  search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node semantic-intent/bridge.mjs bridge/request.json bridge-report.json
+        env:
+          BLITZ_ATIVA_SEARXNG_AUTH_TOKEN: ${{ secrets.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bridge-report
+          path: bridge-report.json
+          retention-days: 3
