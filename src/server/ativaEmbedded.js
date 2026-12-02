@@ -2,6 +2,7 @@ import {randomUUID, createHash} from 'node:crypto';
 import {getServerFirestore} from './radarStore.js';
 import {config, canonicalUrl} from '../../blitz-ativa/config.js';
 import {collectAtivaBatch} from './ativaBatch.js';
+import {productivityKey,readProductivity,updateProductivity} from './ativaProductivity.js';
 import {normalize, SearchError} from './verifiedSearch.js';
 
 const clean = value => JSON.parse(JSON.stringify(value));
@@ -45,12 +46,14 @@ export async function embeddedRequest(path, userId, payload, deps = {}) {
     id = payload.requestKey ? createHash('sha256').update(payload.requestKey).digest('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/,'$1-$2-$3-$4-$5') : randomUUID();
   }
   const ref = jobs.doc(id);
+  const productivityRef=root.collection('ativaProductivity').doc(productivityKey(input));
   const now = Date.now(), leaseToken = randomUUID();
   const claimed = await db.runTransaction(async transaction => {
     const previous = (await transaction.get(ref)).data();
     if (previous && (previous.status === 'finished' || previous.leaseUntil > now || (!match && previous.status === 'waiting')))
       return {owned:false,job:previous};
-    const job = {...(previous || {id,input,createdAt:new Date(now).toISOString(),records:[],report:null}),
+    const history=previous ? (previous.productivityHistory || []) : readProductivity((await transaction.get(productivityRef)).data(),now);
+    const job = {...(previous || {id,input,createdAt:new Date(now).toISOString(),records:[],report:null}),productivityHistory:history,
       status:'running',leaseUntil:now+60000,leaseToken};
     transaction.set(ref,clean(job));return {owned:true,job};
   });
@@ -73,6 +76,10 @@ export async function embeddedRequest(path, userId, payload, deps = {}) {
   return db.runTransaction(async transaction=>{
     const current = (await transaction.get(ref)).data();
     if (current?.leaseToken !== leaseToken) return current;
+    if(job.status==='finished' && job.report?.reports?.some(r=>r.kind==='discovery'&&r.purpose)){
+      const history=(await transaction.get(productivityRef)).data();
+      transaction.set(productivityRef,clean(updateProductivity(history,id,job.report.reports)));
+    }
     transaction.set(ref,clean(job));return clean(job);
   });
 }
