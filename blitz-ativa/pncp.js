@@ -24,7 +24,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
   async function get(path) {
     if (requests >= 40 || Date.now() >= deadline) throw Error('Limite de 40 requisições ou 120 segundos PNCP atingido.');
     if (requests++) await sleep(delayMs);
-    const response = await read('https://pncp.gov.br' + path);
+    const response = await read('https://pncp.gov.br' + path,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
     if (response.status === 204) return {data:[], totalPaginas:0};
     if (response.status !== 200) throw Error(`PNCP HTTP ${response.status}`);
     return JSON.parse(response.body);
