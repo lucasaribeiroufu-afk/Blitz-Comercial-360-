@@ -74,9 +74,10 @@ export function intentAssessment(text, rawQuery) {
     );
   });
   const buyer =
-    /\b(quero (comprar|adquirir)|preciso (comprar|de)|procuro|procurando|onde (comprar|compro|encontro)|alguem (indica|vende|tem)|busco|gostaria de (comprar|adquirir)|quem vende|(?:quero|preciso|solicito) (?:um )?orcamento)\b/.exec(
+    /\b(quero (comprar|adquirir)|preciso (comprar|de)|procuro|procurando|onde (comprar|compro|encontro|encontrar)|solicito cotacao|preciso de fornecedor|procuro fornecedor|gostaria de uma cotacao|alguem (indica|vende|tem)|busco|gostaria de (comprar|adquirir)|quem vende|(?:quero|preciso|solicito) (?:um )?orcamento)\b/.exec(
       n,
     );
+  const inquiry = /\b(qual (o )?(preco|valor)|quanto custa|tem (em estoque|disponivel)|entregam|qual (o )?prazo de entrega|vende(m)? no atacado)\b/.test(n);
   const seller =
     /\b(vendo|vendemos|a venda|compre agora|compre online|adicionar ao carrinho|somos (loja|distribuidor)|faca seu pedido)\b/.test(
       n,
@@ -106,6 +107,7 @@ export function intentAssessment(text, rawQuery) {
             ? "intencao_ausente"
             : "",
     classification: "heuristic_purchase_intent",
+    temperature: contextualProduct && buyer && !seller && !negated ? "hot" : matched && inquiry && !seller && !negated ? "warm" : "unqualified",
   };
 }
 export function declaredRegion(text, location) {
