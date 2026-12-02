@@ -34,6 +34,7 @@ jobs:
           BLITZ_ATIVA_SEARXNG_AUTH_TOKEN="$token" node semantic-intent/bridge.mjs bridge/request.json bridge-report.json
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: bridge-report
           path: bridge-report.json

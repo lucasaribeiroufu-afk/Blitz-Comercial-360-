@@ -8,7 +8,7 @@ import {run} from '../blitz-ativa/runner.js';
 import {noticeResearch} from '../blitz-ativa/noticeResearch.js';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(request.version!==1||typeof request.product!=='string') throw Error('Invalid request');
-const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],maxPages:12,maxDepth:1});
+const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],sources:request.sources||[],maxPages:12,maxDepth:1});
 const authToken=process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN;
 const cache=createDiscoveryCache();
 // Wake the existing free instance only when a real search is requested.
@@ -65,3 +65,4 @@ const institutionalNoticeCandidates=noticeResearch(result.documents,input);
 report.sherlock={candidates:sherlockCandidates,researchQueue:[...institutionalNoticeCandidates,...corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary')],noticeCandidates:institutionalNoticeCandidates.length,informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
+if(report.state==='unavailable' && report.counts.records===0) process.exitCode=2;

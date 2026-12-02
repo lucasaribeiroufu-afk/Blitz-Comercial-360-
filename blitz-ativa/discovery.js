@@ -115,7 +115,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
     for(const report of wave){
       const position=report.position;
       nextCursor=Math.max(nextCursor,position+1);
-      if(['failed','blocked'].includes(report.status)){
+      if(['failed','blocked'].includes(report.status)||(report.status==='limited'&&report.accepted===0)){
         if(!retryCursors.includes(position))retryCursors.push(position);
       }else{
         const i=retryCursors.indexOf(position);if(i>=0)retryCursors.splice(i,1);

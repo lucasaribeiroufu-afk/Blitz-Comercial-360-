@@ -172,3 +172,8 @@ test('anonymous index remains sequential when concurrency is requested',async()=
  await discover(input,{searxUrl:'',maxQueries:2,concurrency:2,delayMs:0,read:async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,5));active--;return {status:200,body:'{"results":[]}'};}});
  assert.equal(peak,1);
 });
+
+test('partial engines with zero accepted results preserve retry positions',async()=>{
+ const result=await discover(input,{searxUrl:'https://search.example/',maxQueries:2,delayMs:0,read:async()=>({status:200,body:JSON.stringify({results:[],unresponsive_engines:[['engine','timeout']]})})});
+ assert.deepEqual(result.retryCursors,[0,1]);assert.equal(result.nextCursor,2);
+});
