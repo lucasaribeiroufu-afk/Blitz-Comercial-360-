@@ -54,18 +54,20 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       const data = JSON.parse(response.body);
       if (!Array.isArray(data.results)) throw Error('Resposta de descoberta inválida.');
       const group = [];
+      report.examined = Math.min(20,data.results.length);
       for (const item of data.results.slice(0,20)) {
         try {
           const link = canonicalUrl(item.url);
           if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
-          if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) continue;
+          if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) {report.discardedFormat=(report.discardedFormat||0)+1;continue;}
           group.push(link);
           if (!candidates.has(link)) candidates.set(link,{url:link,title:String(item.title || '').slice(0,300),
             purpose:search.purpose,query:search.query,source:engine,retrievedAt:report.retrievedAt,status:'discovered'});
-        } catch { /* Unusable destinations never enter the collection queue. */ }
+        } catch { report.discardedInvalid=(report.discardedInvalid||0)+1; }
       }
+      report.accepted = group.length;
       groups.push(group);
       nextCursor = start+index+1;
       report.status = 'collected';report.received = data.results.length;
