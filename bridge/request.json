@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "sulfato-aplicacoes-20261202-05",
+  "id": "sulfato-institucional-20261202-06",
   "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
     "sulfato de alumínio líquido 25% de ativo",
@@ -11,16 +11,18 @@
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 4,
+  "cursor": 7,
   "retryCursors": [
     0,
     1,
     2,
-    3
+    3,
+    4,
+    5,
+    6
   ],
   "sources": [
-    "https://pncp.gov.br/app/editais/19659196000159/2026/11",
-    "https://saerp.sp.gov.br/"
+    "https://pncp.gov.br/app/editais/19659196000159/2026/11"
   ],
   "planId": "0ca7db2f41e09c3106d23ab390bf6f98124b873113208f5695fee30aa68e5b7c"
 }

@@ -43,6 +43,7 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  observedAt:x.evidence?.intent?.retrievedAt||new Date().toISOString(),evidence:x.intent,
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit,estimatedUnitPrice:x.estimatedUnitPrice,estimatedTotalPrice:x.estimatedTotalPrice
 }));
+report.institutionalDiscovery={seedSources:result.report.institutionalSeeds||[],observations:result.documents?.length||0,verifiedBuyers:false};
 report.searchEfficiency={readiness,fallback:discovery.fallback||{attempted:false},discoveryElapsedMs,configuredConcurrency:authToken?2:1,cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
 report.sourceProductivity=summarizeProductivity(discovery.reports);
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
