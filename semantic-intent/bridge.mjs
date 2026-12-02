@@ -18,6 +18,7 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  observedAt:x.evidence?.intent?.retrievedAt||new Date().toISOString(),evidence:x.intent,
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit
 }));
+report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
 report.sherlock={candidates:sherlockCandidates,reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
