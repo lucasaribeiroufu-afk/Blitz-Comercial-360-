@@ -11,15 +11,10 @@
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 4,
-  "retryCursors": [
-    0,
-    1,
-    2,
-    3
-  ],
-  "planId": "897d8114b71494dc849bdddcba5470115bfcfbccb93f2f91f0f85b98ff918002",
+  "cursor": 0,
+  "retryCursors": [],
   "sources": [
-    "https://pncp.gov.br/app/editais/19659196000159/2026/11"
+    "https://pncp.gov.br/app/editais/19659196000159/2026/11",
+    "https://saerp.sp.gov.br/"
   ]
 }

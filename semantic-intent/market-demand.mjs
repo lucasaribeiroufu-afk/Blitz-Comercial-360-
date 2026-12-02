@@ -17,5 +17,8 @@ export function marketDemandQueries(input){
  const product=String(input.query||'').trim().replace(/["\\]/g,' ').slice(0,180);
  if(!product)return [];
  const region=input.location==='Brasil'?'':String(input.location||'').replace(/["\\]/g,' ').slice(0,100);
- return MARKETS.map(([sector,terms])=>({purpose:'market_'+sector,sector,query:[`"${product}"`,region,terms,'("cotação" OR "aquisição" OR "compras" OR "licitação" OR "orçamento")'].filter(Boolean).join(' '),evidenceRequired:true}));
+ const waterChemical=/sulfato\s+de\s+alum[ií]nio/i.test(product);
+ const priority=waterChemical?['water','public','chemical','industrial','commerce']: [];
+ const ordered=[...MARKETS].sort((a,b)=>(priority.includes(a[0])?priority.indexOf(a[0]):priority.length)-(priority.includes(b[0])?priority.indexOf(b[0]):priority.length));
+ return ordered.map(([sector,terms])=>({purpose:'market_'+sector,sector,query:[`"${product}"`,region,terms,'("cotação" OR "aquisição" OR "compras" OR "licitação" OR "orçamento")'].filter(Boolean).join(' '),evidenceRequired:true}));
 }

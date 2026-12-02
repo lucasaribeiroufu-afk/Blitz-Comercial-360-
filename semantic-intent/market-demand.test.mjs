@@ -15,3 +15,10 @@ test('B2C preserves consumer scope and B2B regional scope',()=>{
  assert.ok(marketDemandQueries({query:'produto',audience:'b2b',location:'Uberlândia, MG'}).every(r=>r.query.includes('Uberlândia, MG')));
  assert.deepEqual(marketDemandQueries({query:'',audience:'both'}),[]);
 });
+
+test('water-treatment chemicals prioritize relevant markets without dropping other sectors',()=>{
+ const rows=marketDemandQueries({query:'sulfato de alumínio líquido isento de ferro',location:'Brasil',audience:'both'});
+ assert.deepEqual(rows.slice(0,3).map(r=>r.sector),['water','public','chemical']);
+ assert.equal(rows.length,11);
+ assert.equal(marketDemandQueries({query:'produto genérico',audience:'both'})[0].sector,'bioenergy');
+});
