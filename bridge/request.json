@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "sulfato-liquido-isento-ferro-001",
+  "id": "sulfato-liquido-isento-ferro-002",
   "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
     "sulfato de alumínio líquido sem ferro",
@@ -12,5 +12,5 @@
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 0
+  "cursor": 4
 }
