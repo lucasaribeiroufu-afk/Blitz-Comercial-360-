@@ -23,6 +23,8 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - name: Authenticated search
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
