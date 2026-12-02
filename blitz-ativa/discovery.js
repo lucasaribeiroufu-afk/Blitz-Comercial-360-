@@ -4,7 +4,7 @@ import {marketDemandQueries} from '../semantic-intent/market-demand.mjs';
 import {adaptivePlan} from '../semantic-intent/adaptive.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
-import {productRelevant} from './relevance.js';
+import {discoveryRelevant} from './relevance.js';
 import {rawRead} from './http.js';
 import infrastructure from './infrastructure.json' with {type:'json'};
 
@@ -40,7 +40,8 @@ export function discoveryPlan(input) {
   const channelQueries=channels.map(([channel,site])=>({purpose:'channel_'+channel,query:regionalProduct+' '+site+' '+intent}));
   const problem=semantic.queries.find(row=>row.dimension==='problem');
   const problemQueries=problem?channels.slice(0,5).map(([channel,site])=>({purpose:'problem_'+channel,query:problem.query+' '+site,semanticTerm:problem.term})):[];
-  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
+  const broad = /\bsulfato\s+de\s+alum[ií]nio\b/i.test(input.query) ? [{purpose:'broad_procurement_discovery',query:['"sulfato de alumínio"',region,'(edital OR pregão OR aquisição OR cotação)'].filter(Boolean).join(' ')}] : [];
+  const plan = [...broad,...base.slice(0,input.audience === 'both' ? 2 : 1),...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
@@ -89,7 +90,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       for (const item of data.results.slice(0,20)) {
         try {
           const link = canonicalUrl(item.url);
-          if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
+          if (!discoveryRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
           if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) {report.discardedFormat=(report.discardedFormat||0)+1;continue;}

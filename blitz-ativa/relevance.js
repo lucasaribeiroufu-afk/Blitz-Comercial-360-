@@ -11,3 +11,13 @@ export function productRelevant(text, input) {
       (word.endsWith('s') && observed.has(word.slice(0,-1))));
   });
 }
+
+// Broad matching is for discovery only, never for technical qualification or buyer intent.
+export function discoveryRelevant(text,input){
+ if(productRelevant(text,input))return true;
+ const query=normalize(input.query);
+ if(/\bsulfato de aluminio\b/.test(query)){
+   return /\bsulfato de aluminio\b/.test(normalize(text));
+ }
+ return false;
+}
