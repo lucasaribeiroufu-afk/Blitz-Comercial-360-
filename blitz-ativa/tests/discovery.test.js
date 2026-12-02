@@ -154,3 +154,21 @@ test('changed discovery plan resets obsolete cursor and retry state',async()=>{
  assert.equal(result.nextCursor,1);
  assert.deepEqual(result.retryCursors,[]);
 });
+
+test('configured SearXNG limits simultaneous requests to two',async()=>{
+ let active=0,peak=0,calls=0;
+ const read=async()=>{calls++;active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,10));active--;return {status:200,body:'{"results":[]}'};};
+ const result=await discover(input,{searxUrl:'https://search.example/',maxQueries:4,concurrency:99,delayMs:0,read});
+ assert.equal(calls,4);assert.equal(peak,2);assert.equal(result.nextCursor,4);
+});
+test('access refusal stops subsequent concurrent waves and preserves failed positions',async()=>{
+ let calls=0;
+ const result=await discover(input,{searxUrl:'https://search.example/',maxQueries:4,concurrency:2,delayMs:0,read:async()=>({status:++calls===1?429:200,body:'{"results":[]}'})});
+ assert.equal(calls,2);assert.equal(result.blocked,true);assert.equal(result.hasMore,false);
+ assert.equal(result.nextCursor,2);assert.deepEqual(result.retryCursors,[0]);
+});
+test('anonymous index remains sequential when concurrency is requested',async()=>{
+ let active=0,peak=0;
+ await discover(input,{searxUrl:'',maxQueries:2,concurrency:2,delayMs:0,read:async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,5));active--;return {status:200,body:'{"results":[]}'};}});
+ assert.equal(peak,1);
+});
