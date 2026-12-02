@@ -53,10 +53,10 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
           if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;break;}
           const match = /^(\d{14})-1-(\d+)\/(\d{4})$/.exec(notice.numeroControlePNCP || '');
           const published = dateValue(notice.dataPublicacaoPncp);
-          const deadline = dateValue(notice.dataEncerramentoProposta);
+          const proposalDeadline = dateValue(notice.dataEncerramentoProposta);
           const opening = dateValue(notice.dataAberturaProposta);
           if (!match || seen.has(match[0]) || !notice.orgaoEntidade?.razaoSocial ||
-              !Number.isFinite(published) || published > now || !(opening <= now && deadline > now) ||
+              !Number.isFinite(published) || published > now || !(opening <= now && proposalDeadline > now) ||
               (!national && (normalize(notice.unidadeOrgao?.municipioNome) !== normalize(parts[0]) || notice.unidadeOrgao?.ufSigla !== uf))) continue;
           seen.add(match[0]);
           // Fetch item text even when the generic procurement title omits the product.
@@ -81,7 +81,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
                 name:notice.orgaoEntidade.razaoSocial, cnpj:match[1], profileUrl:sourceUrl,
                 location:[notice.unidadeOrgao?.municipioNome, notice.unidadeOrgao?.ufSigla].filter(Boolean).join(' - '),
                 intent, matchedProduct:options.query, publishedAt:new Date(published).toISOString(),
-                proposalDeadline:new Date(deadline).toISOString(), proposalChannel:notice.linkSistemaOrigem || '',
+                proposalDeadline:new Date(proposalDeadline).toISOString(), proposalChannel:notice.linkSistemaOrigem || '',
                 quantity:item.quantidade, unit:item.unidadeMedida, estimatedUnitPrice:item.valorUnitarioEstimado, estimatedTotalPrice:item.valorTotal, platform:'website',
                 verificationStatus:'source_observed', evidence:{intent:{value:intent, excerpt:intent,
                   source:'PNCP · item de contratação com prazo aberto', sourceUrl, retrievedAt:new Date(now).toISOString()}}});
