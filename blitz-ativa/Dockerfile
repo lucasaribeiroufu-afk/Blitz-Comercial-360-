@@ -6,6 +6,7 @@ COPY src ./src
 COPY worker/urls.js ./worker/urls.js
 COPY firebase-applet-config.json ./firebase-applet-config.json
 COPY blitz-ativa ./blitz-ativa
+COPY semantic-intent ./semantic-intent
 RUN mkdir -p /var/data && chown -R node:node /var/data
 ENV NODE_ENV=production BLITZ_ATIVA_HOST=0.0.0.0 BLITZ_ATIVA_DB=/var/data/blitz.sqlite
 USER node
