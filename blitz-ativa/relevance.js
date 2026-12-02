@@ -1,4 +1,5 @@
 import {normalize} from '../src/server/verifiedSearch.js';
+import {coreMatches} from './semanticCore.js';
 import {productVariants} from '../src/server/purchaseIntent.js';
 
 // Discovery relevance is a prefilter. A buyer still needs original dated evidence.
@@ -15,9 +16,5 @@ export function productRelevant(text, input) {
 // Broad matching is for discovery only, never for technical qualification or buyer intent.
 export function discoveryRelevant(text,input){
  if(productRelevant(text,input))return true;
- const query=normalize(input.query);
- if(/\bsulfato de aluminio\b/.test(query)){
-   return /\bsulfato de aluminio\b/.test(normalize(text));
- }
- return false;
+ return coreMatches(text,input.query);
 }

@@ -1,4 +1,5 @@
 import {rawRead} from './http.js';
+import {coreMatches} from './semanticCore.js';
 import {identity} from './extract.js';
 import {normalize} from '../src/server/verifiedSearch.js';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -30,7 +31,8 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
       const response=await read(url.href,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
       if([301,302,307,308].includes(response.status)){
         const location=response.headers?.location;
-        if(typeof location!=='string'||redirects===2)throw Error('PNCP redirect unavailable');
+        if(typeof location!=='string'||!location.trim())throw Error('PNCP redirect missing location');
+        if(redirects===2)throw Error('PNCP redirect limit');
         const target=new URL(location,url);
         const resource=p=>p.replace(/^\/pncp-api\//,'/api/pncp/').replace(/\/$/,'');
         if(target.origin!=='https://pncp.gov.br'||target.username||target.password||target.search!==url.search||resource(target.pathname)!==resource(url.pathname))throw Error('PNCP redirect rejected');
@@ -65,14 +67,15 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
             }
             const items = Array.isArray(payload) ? payload : payload.data;
             if (!Array.isArray(items)) throw Error('Itens PNCP em formato inesperado.');
-            for (const item of items.filter(item => [options.query,...(options.alternatives||[])].some(query=>matchesProduct(item.descricao || '', query))
+            for (const item of items.filter(item => ([options.query,...(options.alternatives||[])].some(query=>matchesProduct([item.descricao,item.informacaoComplementar].filter(Boolean).join(' '), query)) || coreMatches([item.descricao,item.informacaoComplementar].filter(Boolean).join(' '),options.query))
               && !/cancelad|anulad|revogad|homologad|fracassad|desert/i.test(item.situacaoCompraItemNome || ''))) {
-              const intent = String(item.descricao);
+              const intent = [item.descricao,item.informacaoComplementar].filter(x=>typeof x==='string'&&x.trim()).join(' | ');
+              const strictMatch=[options.query,...(options.alternatives||[])].some(query=>matchesProduct(intent,query));
               const sourceUrl = `https://pncp.gov.br/app/editais/${match[1]}/${match[3]}/${Number(match[2])}`;
               records.push({key:identity(`${match[0]}:${item.numeroItem}`), recordType:'purchase_mention',
                 name:notice.orgaoEntidade.razaoSocial, cnpj:match[1], profileUrl:sourceUrl,
                 location:[notice.unidadeOrgao?.municipioNome, notice.unidadeOrgao?.ufSigla].filter(Boolean).join(' - '),
-                intent, matchedProduct:options.query, publishedAt:new Date(published).toISOString(),
+                intent, matchedProduct:options.query, productMatch:strictMatch?'lexical_full':'semantic_core', technicalCompatibility:'not_assessed', itemNumber:item.numeroItem, publishedAt:new Date(published).toISOString(),
                 proposalDeadline:new Date(proposalDeadline).toISOString(), proposalChannel:notice.linkSistemaOrigem || '',
                 quantity:item.quantidade, unit:item.unidadeMedida, estimatedUnitPrice:item.valorUnitarioEstimado, estimatedTotalPrice:item.valorTotal, platform:'website',
                 verificationStatus:'source_observed', evidence:{intent:{value:intent, excerpt:intent,
