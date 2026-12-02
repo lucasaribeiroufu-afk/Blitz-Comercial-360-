@@ -1,5 +1,13 @@
 name: Blitz Ativa checks
 on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'blitz-ativa/**'
+      - 'src/server/ativaBatch.js'
+      - 'semantic-intent/**'
+      - '.github/workflows/blitz-ativa.yml'
   pull_request:
     paths:
       - 'blitz-ativa/**'
@@ -26,6 +34,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: node --test semantic-intent/*.test.mjs
       - run: npm run ativa:test
       - run: npm test
       - run: npm run lint
