@@ -1,16 +1,16 @@
 {
   "version": 1,
-  "id": "sulfato-liquido-isento-ferro-012-pncp-fixed",
-  "product": "sulfato de alumínio líquido isento de ferro",
+  "id": "wayagro-firme-demand-20261202-01",
+  "product": "revestimento antiderrapante para piso de instalações leiteiras",
   "alternatives": [
-    "sulfato de alumínio líquido sem ferro",
-    "sulfato de alumínio líquido não férrico",
-    "sulfato de alumínio líquido isento de ferro para tratamento de água"
+    "piso antiderrapante sala de ordenha",
+    "vacas escorregando na saída da ordenha",
+    "piso escorregadio compost barn",
+    "borrachão para gado leiteiro"
   ],
-  "region": "Brasil",
+  "region": "Minas Gerais, Brasil",
   "audience": "both",
   "pncp": true,
   "cursor": 0,
-  "planId": "9add0650e49f583eb200d945f2111e447067c20656f5aae08e1b9219360ebd3e",
   "retryCursors": []
 }
