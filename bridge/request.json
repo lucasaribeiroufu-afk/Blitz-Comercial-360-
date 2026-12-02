@@ -1,11 +1,13 @@
 {
   "version": 1,
-  "id": "tenis-universal-001",
-  "product": "tênis",
+  "id": "sulfato-liquido-isento-ferro-001",
+  "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
-    "tênis de corrida",
-    "calçado esportivo",
-    "tênis no atacado"
+    "sulfato de alumínio líquido sem ferro",
+    "sulfato de alumínio líquido ferro isento",
+    "sulfato de alumínio líquido para tratamento de água industrial",
+    "sulfato de alumínio líquido para piscinas",
+    "coagulante líquido à base de sulfato de alumínio"
   ],
   "region": "Brasil",
   "audience": "both",
