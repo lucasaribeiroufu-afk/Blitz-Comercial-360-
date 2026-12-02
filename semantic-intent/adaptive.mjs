@@ -18,7 +18,7 @@ export const POOL_EXPANSION={
 export function adaptivePlan({product,region='',mode='auto',expansion,sectors,maxQueries=28}) {
  if(!['auto','directed','expanded','exploratory'].includes(mode)) throw new Error('Unknown mode');
  const pet=/shampoo.*(cachorr|canin|pet)|(cachorr|canin|pet).*shampoo/i.test(product||'');
- const pool=/sulfato.*alum[ií]nio.*piscina/i.test(product||'');
+ const pool=/sulfato.*alum[ií]nio/i.test(product||'');
  const floor=/antiderrap|piso.*aderência/i.test(product||'');
  const selected=mode==='auto'?(floor?'expanded':'directed'):mode;
  const base=expansion??(pet?PET_EXPANSION:pool?POOL_EXPANSION:{});
