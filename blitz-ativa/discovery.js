@@ -44,7 +44,7 @@ export function discoveryPlan(input) {
 
 // Search results supply discovery URLs only. Qualification always reads the original page.
 export async function discover(input, {read = rawRead, deadline = Infinity,
-  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache} = {}) {
+  searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache, concurrency = 1} = {}) {
   const reports = [], candidates = new Map();
   const groups = [];
   const engine = searxUrl ? 'SearXNG configurado' : 'Mwmbl público';
@@ -57,10 +57,9 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
   const retryBudget = retryCursors.length && start < fullPlan.length && budget > 1 ? 1 : start >= fullPlan.length ? budget : 0;
   const indices = [...retryCursors.slice(0,retryBudget),...Array.from({length:Math.min(budget-retryBudget,fullPlan.length-start)},(_,i)=>start+i)].slice(0,budget);
   let nextCursor = start, blocked = false;
-  for (const [index, position] of indices.entries()) {
+  const width = searxUrl ? Math.max(1,Math.min(2,Math.floor(Number(concurrency)||1))) : 1;
+  const execute = async position => {
     const search = fullPlan[position];
-    if (Date.now()+1500 >= deadline) {reports.push({source:engine,status:'limited',reason:'Janela de descoberta esgotada.'});break;}
-    if (index && delayMs>0) await sleep(delayMs);
     const report = {source:engine,kind:'discovery',query:search.query,purpose:search.purpose,position,status:'running',retrievedAt:new Date().toISOString()};
     reports.push(report);
     try {
@@ -98,22 +97,32 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         } catch { report.discardedInvalid=(report.discardedInvalid||0)+1; }
       }
       report.accepted = group.length;
-      groups.push(group);
-      nextCursor = Math.max(nextCursor,position+1);
-      const retryIndex=retryCursors.indexOf(position);if(retryIndex>=0)retryCursors.splice(retryIndex,1);
+      groups.push({position,group});
       report.status = 'collected';report.received = data.results.length;
       if (data.unresponsive_engines?.length) {report.status='limited';report.reason='Parte dos mecanismos de pesquisa está indisponível.';}
     } catch (error) {
       report.status = /HTTP (401|403|429)/.test(error.message) ? 'blocked' : 'failed';
       report.reason = error.message;
-      blocked = report.status === 'blocked';
-      // Stop on access or quota refusal; continue independent queries on transient errors.
-      if (blocked) break;
-      if(!retryCursors.includes(position))retryCursors.push(position);
-      nextCursor = Math.max(nextCursor,position+1);
     }
+    return report;
+  };
+  for(let offset=0;offset<indices.length;offset+=width){
+    if(offset && delayMs>0) await sleep(delayMs);
+    if(Date.now()+1500>=deadline){reports.push({source:engine,status:'limited',reason:'Janela de descoberta esgotada.'});break;}
+    const wave=await Promise.all(indices.slice(offset,offset+width).map(execute));
+    for(const report of wave){
+      const position=report.position;
+      nextCursor=Math.max(nextCursor,position+1);
+      if(['failed','blocked'].includes(report.status)){
+        if(!retryCursors.includes(position))retryCursors.push(position);
+      }else{
+        const i=retryCursors.indexOf(position);if(i>=0)retryCursors.splice(i,1);
+      }
+    }
+    if(wave.some(report=>report.status==='blocked')){blocked=true;break;}
   }
-  const ranked = [...new Set(Array.from({length:20},(_,index)=>groups.map(group=>group[index])).flat().filter(Boolean))].slice(0,20);
+  groups.sort((a,b)=>a.position-b.position);
+  const ranked = [...new Set(Array.from({length:20},(_,index)=>groups.map(({group})=>group[index])).flat().filter(Boolean))].slice(0,20);
   return {relevanceVersion:2,planId,planReset:changed,retryCursors,nextCursor,totalQueries:fullPlan.length,hasMore:!blocked && (nextCursor<fullPlan.length || retryCursors.length>0),blocked,sources:ranked,candidates:ranked.map(url=>candidates.get(url)),reports,
     coverage:searxUrl ? 'Índice do SearXNG configurado, incluindo consultas por redes e experiências.' :
       'Índice público Mwmbl com cobertura limitada. Acesso anônimo sujeito à quota e disponibilidade do serviço. SearXNG próprio amplia as consultas.'};
