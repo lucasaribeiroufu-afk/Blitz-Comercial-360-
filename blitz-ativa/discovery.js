@@ -22,7 +22,22 @@ export function discoveryPlan(input) {
   const base = plans[input.audience];
   const semantic = adaptivePlan({product:input.query,region,mode:input.wide ? 'expanded' : 'auto',maxQueries:28});
   const additions = semantic.queries.filter(row=>row.term !== input.query).map(row=>({purpose:`semantic_${row.dimension}`,query:row.query,semanticTerm:row.term,sector:row.sector}));
-  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions,...base.slice(input.audience === 'both' ? 2 : 1)];
+  const intent = '("quero comprar" OR "onde comprar" OR "preciso" OR "alguém indica" OR "cotação" OR "qual o preço")';
+  const channels = [
+    ['facebook_groups','site:facebook.com/groups'],
+    ['instagram','site:instagram.com'],
+    ['youtube','site:youtube.com'],
+    ['tiktok','site:tiktok.com'],
+    ['facebook_public','site:facebook.com'],
+    ['mercado_livre','site:mercadolivre.com.br'],
+    ['shopee','site:shopee.com.br'],
+    ['reclame_aqui','site:reclameaqui.com.br'],
+    ['forums','(site:reddit.com OR fórum)']
+  ];
+  const channelQueries=channels.map(([channel,site])=>({purpose:'channel_'+channel,query:regionalProduct+' '+site+' '+intent}));
+  const problem=semantic.queries.find(row=>row.dimension==='problem');
+  const problemQueries=problem?channels.slice(0,5).map(([channel,site])=>({purpose:'problem_'+channel,query:problem.query+' '+site,semanticTerm:problem.term})):[];
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...channelQueries,...additions,...problemQueries,...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
