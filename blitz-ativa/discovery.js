@@ -1,3 +1,4 @@
+import {adaptivePlan} from '../semantic-intent/adaptive.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
 import {productRelevant} from './relevance.js';
@@ -18,7 +19,10 @@ export function discoveryPlan(input) {
     b2c:[consumerDemand,social,regional,{purpose:'experiences', query:`${input.query} (site:reclameaqui.com.br OR "usei e gostei" OR "não funcionou")`}],
     both:[companyDemand,consumerDemand,regional,social],
   };
-  const plan = plans[input.audience];
+  const base = plans[input.audience];
+  const semantic = adaptivePlan({product:input.query,region,mode:input.wide ? 'expanded' : 'auto',maxQueries:28});
+  const additions = semantic.queries.filter(row=>row.term !== input.query).map(row=>({purpose:`semantic_${row.dimension}`,query:row.query,semanticTerm:row.term,sector:row.sector}));
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...additions,...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
@@ -41,7 +45,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         url.pathname = '/search';url.searchParams.set('format','json');url.searchParams.set('language','pt-BR');
       }
       url.searchParams.set('q',search.query);
-      const response = await read(url.href,{timeout:Math.max(1,Math.min(searxUrl ? 8000 : 3500,deadline-Date.now())),
+      const response = await read(url.href,{timeout:Math.max(1,Math.min(searxUrl ? 16000 : 3500,deadline-Date.now())),
         ...(searxUrl && authToken ? {authorization:`Bearer ${authToken}`} : {})});
       if (response.status !== 200) throw Error(`HTTP ${response.status}`);
       const data = JSON.parse(response.body);
@@ -50,7 +54,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       for (const item of data.results.slice(0,20)) {
         try {
           const link = canonicalUrl(item.url);
-          if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,input)) {
+          if (!productRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
           if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) continue;
