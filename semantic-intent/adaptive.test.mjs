@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {adaptivePlan,handoff} from './adaptive.mjs';
+test('pet product stays focused',()=>{const p=adaptivePlan({product:'shampoo para cachorro'});assert.equal(p.mode,'directed');assert(p.queries.some(x=>x.term.includes('shampoo pet')));assert(!p.queries.some(x=>x.term.includes('rampa')));});
+test('floor safety spans sectors',()=>{const p=adaptivePlan({product:'antiderrapante'});assert.equal(p.mode,'expanded');assert(p.queries.some(x=>x.term.includes('bicicleta')));assert(p.queries.some(x=>x.term.includes('embarque')));});
+test('unknown product awaits semantic expansion',()=>assert.equal(adaptivePlan({product:'produto experimental'}).expansionPending,true));
+const event={id:'demo',product:'shampoo pet',evidenceUrl:'https://example.com/request',observedAt:'2026-12-01T12:00:00Z',intent:'explicit_purchase',contactBasis:'public_business',businessName:'Example Pet Shop'};
+test('business handoff',()=>assert.equal(handoff(event).businessName,'Example Pet Shop'));
+test('reject private identity lookup',()=>assert.throws(()=>handoff({...event,contactBasis:'private_person'})));
+test('reject insufficient evidence',()=>assert.throws(()=>handoff({...event,evidenceUrl:''})));
+test('voluntary contact requires authorized channel',()=>assert.throws(()=>handoff({...event,contactBasis:'voluntary_inbound'})));
