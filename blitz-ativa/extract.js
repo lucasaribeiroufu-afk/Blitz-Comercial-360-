@@ -5,6 +5,7 @@ import {normalize, parsePage, validCnpj} from '../src/server/verifiedSearch.js';
 import {canonicalUrl} from './config.js';
 import {demandSignal, contextualSignal} from './signals.js';
 import {observations as collectObservations} from './observations.js';
+import {applicationEvidence} from './applicationDiscovery.js';
 import {productRelevant} from './relevance.js';
 
 const types = object => [object?.['@type']].flat();
@@ -28,9 +29,10 @@ export function extract(html, sourceUrl, options, now = Date.now()) {
   const parsed = parsePage(html);
   const structured = parsed.records;
   const productOnPage = productRelevant([parsed.title,parsed.text,...parsed.blocks].join(' '),options);
+  const application=applicationEvidence([parsed.title,parsed.text].join(' '),options);
   const audience = options.audience || 'b2b';
   for (const organization of structured.filter(isOrganization).filter(() => audience !== 'b2c')) {
-    if (options.discover && !productOnPage) continue;
+    if (options.discover && !productOnPage && !application) continue;
     if (typeof organization.name !== 'string' || !organization.name.trim() || typeof organization.url !== 'string') continue;
     let website;
     try {website = canonicalUrl(organization.url);} catch {continue;}
@@ -41,6 +43,11 @@ export function extract(html, sourceUrl, options, now = Date.now()) {
       name:organization.name, website, profileUrl:website, matchedProduct:options.query,
       verificationStatus:'source_observed', evidence:{name:evidence(organization.name)},
       prospectingBasis:'Contato empresarial publicado. Compra e aplicação do produto dependem de confirmação.'};
+    if(application && !productOnPage){
+      lead.applicationEvidence={term:application,sourceUrl,retrievedAt,contentHash:digest};
+      lead.buyerRole='potential_consumer';
+      lead.prospectingBasis='Atividade relacionada observada; consumo e intenção de compra não confirmados.';
+    }
     const address = organization.address;
     const locality = typeof address?.addressLocality === 'string' ? address.addressLocality : '';
     const region = typeof address?.addressRegion === 'string' ? address.addressRegion : '';

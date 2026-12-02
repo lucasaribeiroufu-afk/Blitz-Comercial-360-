@@ -4,6 +4,7 @@ import {marketDemandQueries} from '../semantic-intent/market-demand.mjs';
 import {adaptivePlan} from '../semantic-intent/adaptive.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
+import {applicationQueries,applicationEvidence} from './applicationDiscovery.js';
 import {semanticCore} from './semanticCore.js';
 import {discoveryRelevant} from './relevance.js';
 import {rawRead} from './http.js';
@@ -43,7 +44,7 @@ export function discoveryPlan(input) {
   const problemQueries=problem?channels.slice(0,5).map(([channel,site])=>({purpose:'problem_'+channel,query:problem.query+' '+site,semanticTerm:problem.term})):[];
   const core=semanticCore(input.query);
   const broad = core && input.audience!=='b2c' ? [{purpose:'broad_procurement_discovery',query:['"'+core+'"',region,'(edital OR pregão OR aquisição OR cotação)'].filter(Boolean).join(' ')}] : [];
-  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...broad,...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
+  const plan = [...base.slice(0,input.audience === 'both' ? 2 : 1),...broad,...applicationQueries(input).slice(0,2),...additions.slice(0,2),...marketDemandQueries(input).slice(0,2),...channelQueries.flatMap((row,i)=>[row,...marketDemandQueries(input).slice(i+2,i+3)]),...additions.slice(2),...problemQueries,...applicationQueries(input).slice(2),...marketDemandQueries(input).slice(channelQueries.length+2),...base.slice(input.audience === 'both' ? 2 : 1)];
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
@@ -92,7 +93,8 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       for (const item of data.results.slice(0,20)) {
         try {
           const link = canonicalUrl(item.url);
-          if (!discoveryRelevant(`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input)) {
+          const snippet=`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`;
+          if (!(search.applicationTerm ? applicationEvidence(snippet,input)===search.applicationTerm || !!applicationEvidence(snippet,input) : discoveryRelevant(snippet,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input))) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
           if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) {report.discardedFormat=(report.discardedFormat||0)+1;continue;}

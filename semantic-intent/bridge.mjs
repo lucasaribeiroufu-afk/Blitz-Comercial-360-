@@ -58,7 +58,7 @@ function classifySource(record) {
 }
 const corporateResearchQueue=result.records.filter(x=>x.recordType==='potential_company'&&x.name&&x.evidence?.name?.sourceUrl).map(x=>({
  businessName:x.name,region:x.location||null,product:input.query,evidenceUrl:x.evidence.name.sourceUrl,website:x.website||null,
- status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:classifySource(x),
+ status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:x.buyerRole==='potential_consumer'?'potential_consumer':classifySource(x),applicationEvidence:x.applicationEvidence,
  requiredChannels:['whatsapp','instagram','email'],reviewRequired:true
 }));
 const institutionalNoticeCandidates=noticeResearch(result.documents,input);
