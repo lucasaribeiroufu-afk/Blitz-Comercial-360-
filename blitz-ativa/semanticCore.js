@@ -29,5 +29,8 @@ export function coreMatches(text,query){
  const core=semanticCore(query);
  if(!core)return false;
  const observed=' '+normalize(text)+' ';
- return observed.includes(' '+core+' ');
+ if(observed.includes(' '+core+' '))return true;
+ // Explicit aliases are discovery-only; never substitute another chemical family.
+ if(core==='sulfato de aluminio')return /\b(?:sulfato aluminico|aluminium sulfate|aluminum sulfate)\b/.test(observed);
+ return false;
 }
