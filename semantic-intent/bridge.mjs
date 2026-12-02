@@ -5,6 +5,7 @@ import {summarizeProductivity} from '../blitz-ativa/sourceProductivity.js';
 import {createDiscoveryCache} from '../blitz-ativa/discoveryCache.js';
 import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
+import {noticeResearch} from '../blitz-ativa/noticeResearch.js';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(request.version!==1||typeof request.product!=='string') throw Error('Invalid request');
 const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],maxPages:12,maxDepth:1});
@@ -60,6 +61,7 @@ const corporateResearchQueue=result.records.filter(x=>x.recordType==='potential_
  status:'business_relevance_only',purchaseIntent:'not_assessed',buyerRole:classifySource(x),
  requiredChannels:['whatsapp','instagram','email'],reviewRequired:true
 }));
-report.sherlock={candidates:sherlockCandidates,researchQueue:corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary'),informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
+const institutionalNoticeCandidates=noticeResearch(result.documents,input);
+report.sherlock={candidates:sherlockCandidates,researchQueue:[...institutionalNoticeCandidates,...corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary')],noticeCandidates:institutionalNoticeCandidates.length,informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
