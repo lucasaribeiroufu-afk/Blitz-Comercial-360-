@@ -1,7 +1,12 @@
 {
   "version": 1,
-  "id": "sulfato-piscina-005-filter",
-  "product": "sulfato de alumínio para piscina",
+  "id": "sulfato-piscina-006-pncp",
+  "product": "sulfato de alumínio",
+  "alternatives": [
+    "sulfato de alumínio para piscina",
+    "decantador para piscina"
+  ],
   "region": "Brasil",
-  "audience": "both"
+  "audience": "both",
+  "pncp": true
 }
