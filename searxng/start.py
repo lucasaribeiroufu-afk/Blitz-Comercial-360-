@@ -9,7 +9,7 @@ settings = {
     'general': {'instance_name': 'Blitz Search', 'debug': False},
     'server': {'secret_key': secrets.token_hex(32), 'limiter': False, 'public_instance': False},
     'search': {'formats': ['json'], 'safe_search': 1, 'default_lang': 'pt-BR'},
-    'outgoing': {'request_timeout': 4.0, 'max_request_timeout': 5.0},
+    'outgoing': {'request_timeout': 10.0, 'max_request_timeout': 15.0},
     'engines': [{'name': name, 'disabled': False} for name in ['google', 'bing', 'duckduckgo', 'brave']],
 }
 location = Path(os.environ['SEARXNG_SETTINGS_PATH'])
