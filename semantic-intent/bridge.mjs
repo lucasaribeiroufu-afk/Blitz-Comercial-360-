@@ -1,0 +1,14 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {config} from '../blitz-ativa/config.js';
+import {discover} from '../blitz-ativa/discovery.js';
+import {run} from '../blitz-ativa/runner.js';
+const request=JSON.parse(await readFile(process.argv[2],'utf8'));
+if(request.version!==1||typeof request.product!=='string') throw Error('Invalid request');
+const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:false,maxPages:12,maxDepth:1});
+const deadline=Date.now()+90000;
+const authToken=process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN;
+const discovery=await discover(input,{deadline:Date.now()+35000,maxQueries:4,...(!authToken?{searxUrl:''}:{authToken})});
+const result=await run(input,{deadline,discover:async()=>discovery});
+const report={version:1,requestId:request.id||null,product:input.query,region:input.location,state:result.report.state,counts:{records:result.records.length,discovered:discovery.sources.length},discovery:discovery.reports.map(({source,status,purpose,received})=>({source,status,purpose,received:received??0})),paidProviderCalls:0,reviewRequired:true};
+await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
+console.log(JSON.stringify(report));
