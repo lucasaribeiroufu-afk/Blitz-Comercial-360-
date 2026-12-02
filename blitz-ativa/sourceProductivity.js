@@ -20,3 +20,22 @@ export function summarizeProductivity(reports=[]){
  discoveryScore:(g.accepted+1)/(g.examined+5)*(g.available+1)/(g.attempts+2),
  qualificationMeasured:false})).sort((a,b)=>b.discoveryScore-a.discoveryScore||a.purpose.localeCompare(b.purpose));
 }
+
+// Freeze this ranking for the lifetime of a plan. Retain mandatory first queries
+// and reserve every other remaining slot for original-order exploration.
+export function prioritizePlan(plan,history=[],protectedCount=2){
+ const scores=new Map((Array.isArray(history)?history:[]).filter(r=>r&&typeof r.purpose==='string'&&r.attempts>=3&&Number.isFinite(r.discoveryScore)).map(r=>[r.purpose,r.discoveryScore]));
+ const head=plan.slice(0,protectedCount), rest=plan.slice(protectedCount);
+ if(!scores.size)return [...plan];
+ const pool=rest.map((row,i)=>({row,i}));
+ const out=[...head];
+ while(pool.length){
+  let best=0;
+  for(let i=1;i<pool.length;i++){
+   if((scores.get(pool[i].row.purpose)??0.1)>(scores.get(pool[best].row.purpose)??0.1))best=i;
+  }
+  out.push(pool.splice(best,1)[0].row);
+  if(pool.length)out.push(pool.shift().row);
+ }
+ return out;
+}
