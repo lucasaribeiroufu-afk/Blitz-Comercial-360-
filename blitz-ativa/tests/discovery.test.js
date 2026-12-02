@@ -130,3 +130,27 @@ test('search-engine drift cannot queue unrelated sources even when the engine re
  assert.ok(floor.some(x=>x.semanticTerm?.includes('bicicleta')));
  assert.ok(floor.some(x=>x.semanticTerm?.includes('embarque')));
  });
+
+test('transient discovery errors are queued and later queries continue',async()=>{
+ let calls=0;
+ const result=await discover(input,{searxUrl:'https://search.example/',maxQueries:3,delayMs:0,read:async()=>({status:++calls===1?503:200,body:'{"results":[]}'})});
+ assert.equal(calls,3);
+ assert.equal(result.nextCursor,3);
+ assert.deepEqual(result.retryCursors,[0]);
+ assert.equal(result.blocked,false);
+});
+test('retry consumes the original failed position after new queries finish',async()=>{
+ const total=discoveryPlan(input).length;
+ const result=await discover(input,{searxUrl:'https://search.example/',cursor:total,retryCursors:[0,2],maxQueries:2,delayMs:0,read:async()=>({status:200,body:'{"results":[]}'})});
+ assert.deepEqual(result.reports.map(r=>r.position),[0,2]);
+ assert.equal(result.nextCursor,total);
+ assert.deepEqual(result.retryCursors,[]);
+ assert.equal(result.hasMore,false);
+});
+test('changed discovery plan resets obsolete cursor and retry state',async()=>{
+ const result=await discover(input,{searxUrl:'https://search.example/',cursor:8,planId:'obsolete',retryCursors:[3],maxQueries:1,delayMs:0,read:async()=>({status:200,body:'{"results":[]}'})});
+ assert.equal(result.planReset,true);
+ assert.equal(result.reports[0].position,0);
+ assert.equal(result.nextCursor,1);
+ assert.deepEqual(result.retryCursors,[]);
+});
