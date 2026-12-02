@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "sulfato-piscina-007-pncp-diagnostic",
+  "id": "sulfato-piscina-008-continuation",
   "product": "sulfato de alumínio",
   "alternatives": [
     "sulfato de alumínio para piscina",
@@ -8,5 +8,6 @@
   ],
   "region": "Brasil",
   "audience": "both",
-  "pncp": true
+  "pncp": true,
+  "cursor": 4
 }
