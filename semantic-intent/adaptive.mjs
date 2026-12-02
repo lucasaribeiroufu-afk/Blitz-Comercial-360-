@@ -7,15 +7,24 @@ export const PET_EXPANSION={
  application:['banho e tosa','pet shop','distribuidora de produtos pet'],
  dissatisfaction:['shampoo pet muito caro','shampoo para cachorro não limpa']
 };
+export const POOL_EXPANSION={
+ product:['sulfato de alumínio','sulfato de alumínio piscina','decantador para piscina','floculante para piscina'],
+ problem:['água turva piscina','piscina não decanta'],
+ need:['comprar sulfato de alumínio','cotação sulfato de alumínio','onde comprar decantador piscina'],
+ alternative:['clarificante para piscina'],
+ application:['tratamento de água de piscina','manutenção de piscinas'],
+ dissatisfaction:['decantador piscina não funciona']
+};
 export function adaptivePlan({product,region='',mode='auto',expansion,sectors,maxQueries=28}) {
  if(!['auto','directed','expanded','exploratory'].includes(mode)) throw new Error('Unknown mode');
  const pet=/shampoo.*(cachorr|canin|pet)|(cachorr|canin|pet).*shampoo/i.test(product||'');
+ const pool=/sulfato.*alum[ií]nio.*piscina/i.test(product||'');
  const floor=/antiderrap|piso.*aderência/i.test(product||'');
  const selected=mode==='auto'?(floor?'expanded':'directed'):mode;
- const base=expansion??(pet?PET_EXPANSION:{});
+ const base=expansion??(pet?PET_EXPANSION:pool?POOL_EXPANSION:{});
  const useSectors=sectors??(floor?SECTOR_EXAMPLES:null);
  const queries=selected!=='directed'&&useSectors?planSectors({product,region,expansions:useSectors,maxQueries}):plan({product,region,expansion:base,maxQueries});
- return {mode:selected,queries,expansionPending:!expansion&&!pet&&!floor,scope:pet?'pet':floor?'floor_safety':'generic',channels:['public_web','youtube_public','authorized_meta','authorized_inbound'],requiresEvidence:true};
+ return {mode:selected,queries,expansionPending:!expansion&&!pet&&!floor&&!pool,scope:pet?'pet':floor?'floor_safety':pool?'pool_treatment':'generic',channels:['public_web','youtube_public','authorized_meta','authorized_inbound'],requiresEvidence:true};
 }
 // Only send identified business opportunities or voluntary inbound contacts.
 export function handoff(event){
