@@ -13,7 +13,24 @@ KEYS = jwt.PyJWKClient(
     'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com',
     cache_keys=True, lifespan=3600, timeout=5,
 )
+GITHUB_ISSUER = 'https://token.actions.githubusercontent.com'
+GITHUB_AUDIENCE = 'blitz-searxng-bridge'
+GITHUB_REPO = 'lucasaribeiroufu-afk/Blitz-Comercial-360-'
+GITHUB_KEYS = jwt.PyJWKClient(GITHUB_ISSUER + '/.well-known/jwks', cache_keys=True, lifespan=3600, timeout=5)
 LOCK = threading.Lock()
+
+def bridge_subject(token):
+    claims = jwt.decode(token, GITHUB_KEYS.get_signing_key_from_jwt(token).key,
+                        algorithms=['RS256'], audience=GITHUB_AUDIENCE, issuer=GITHUB_ISSUER,
+                        options={'require':['exp','iat','sub','aud','iss','repository_id','ref','workflow_ref','event_name']})
+    if (str(claims['repository_id']) != '1370352654' or claims.get('repository') != GITHUB_REPO
+        or claims['ref'] != 'refs/heads/main'
+        or claims['workflow_ref'] != GITHUB_REPO + '/.github/workflows/gpt-bridge.yml@refs/heads/main'
+        or claims['event_name'] not in ('push','workflow_dispatch')
+        or claims['sub'] != 'repo:' + GITHUB_REPO + ':ref:refs/heads/main'):
+        raise jwt.InvalidTokenError('Unauthorized bridge identity')
+    return 'github-bridge:1370352654'
+
 REQUESTS = deque()
 
 
@@ -34,7 +51,10 @@ def authorize_search():
         if not claims['sub'] or len(claims['sub']) > 128:
             raise jwt.InvalidTokenError('Invalid subject')
     except Exception:
-        return jsonify(error='Valid Blitz session required'), 401
+        try:
+            claims = {'sub': bridge_subject(token)}
+        except Exception:
+            return jsonify(error='Valid Blitz session required'), 401
     query = request.args.get('q', '')
     if not query.strip() or len(query) > 600 or request.args.get('format') != 'json':
         return jsonify(error='Invalid search parameters'), 400
