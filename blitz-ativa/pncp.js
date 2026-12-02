@@ -14,7 +14,7 @@ export function matchesProduct(text, query) {
 }
 
 export async function procurement(options, {read = rawRead, now = Date.now(), delayMs = 1000, deadline: outerDeadline = Infinity} = {}) {
-  const records = [], reports = [], seen = new Set();
+  const records = [], reports = [], seen = new Set(), seenItems = new Set();
   let requests = 0;
   const deadline = Math.min(Date.now() + 120000,outerDeadline);
   const parts = options.location.split(/[,\-]/).map(part => part.trim()).filter(Boolean);
@@ -58,7 +58,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
           if (!match || seen.has(match[0]) || !notice.orgaoEntidade?.razaoSocial ||
               /cancelad|anulad|revogad|suspens|encerrad|homologad/i.test(notice.situacaoCompraNome || '') || !Number.isFinite(published) || published > now || !(opening <= now && proposalDeadline > now) ||
               (!national && (normalize(notice.unidadeOrgao?.municipioNome) !== normalize(parts[0]) || notice.unidadeOrgao?.ufSigla !== uf))) return;
-          seen.add(match[0]);
+          // Mark a notice complete only after all its item pages were collected.
           // Fetch item text even when the generic procurement title omits the product.
           let itemEnd = false;
           for (let itemPage = 1; itemPage <= 3; itemPage++) {
@@ -79,7 +79,10 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
               const intent = [item.descricao,item.informacaoComplementar].filter(x=>typeof x==='string'&&x.trim()).join(' | ');
               const strictMatch=[options.query,...(options.alternatives||[])].some(query=>matchesProduct(intent,query));
               const sourceUrl = `https://pncp.gov.br/app/editais/${match[1]}/${match[3]}/${Number(match[2])}`;
-              records.push({key:identity(`${match[0]}:${item.numeroItem}`), recordType:'purchase_mention',
+              const itemKey=identity(`${match[0]}:${item.numeroItem}`);
+              if(seenItems.has(itemKey)) continue;
+              seenItems.add(itemKey);
+              records.push({key:itemKey, recordType:'purchase_mention',
                 name:notice.orgaoEntidade.razaoSocial, cnpj:match[1], profileUrl:sourceUrl,
                 location:[notice.unidadeOrgao?.municipioNome, notice.unidadeOrgao?.ufSigla].filter(Boolean).join(' - '),
                 intent, matchedProduct:options.query, productMatch:strictMatch?'lexical_full':'semantic_core', technicalCompatibility:'not_assessed', itemNumber:item.numeroItem, publishedAt:new Date(published).toISOString(),
@@ -91,6 +94,7 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
             if (items.length < 50) {itemEnd = true; break;}
           }
           if (!itemEnd) report.itemsLimited = true;
+          else seen.add(match[0]);
   }
   // GPT-provided public PNCP links are hints, not evidence. Verify the official
   // metadata and items directly before running the broad national scan.
@@ -142,7 +146,11 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
           return words(options.query).filter(word=>tokens.has(word)).length;
         };
         const ordered = [...notices].sort((a,b)=>priority(b)-priority(a));
-        for (const notice of ordered) {
+        // Bound per-page item work so unrelated generic notices cannot consume the whole budget.
+        const shortlist=ordered.filter(n=>priority(n)>0).slice(0,6);
+        const generic=ordered.filter(n=>priority(n)===0).slice(0,2);
+        if(shortlist.length+generic.length<ordered.length) report.itemsLimited=true;
+        for (const notice of [...shortlist,...generic]) {
           if(requests>=40 || Date.now()>=deadline){report.itemsLimited=true;report.itemDiagnostic='PNCP budget exhausted';break;}
           await scanNotice(notice,report);
         }
