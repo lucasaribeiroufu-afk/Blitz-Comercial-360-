@@ -54,7 +54,8 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
   const start = !changed && Number.isInteger(cursor) ? Math.max(0,Math.min(cursor,fullPlan.length)) : 0;
   const retryCursors = [...new Set((!changed && Array.isArray(pendingRetries) ? pendingRetries : []).filter(n=>Number.isInteger(n)&&n>=0&&n<start))];
   const budget = Math.max(1,Math.min(8,searxUrl ? maxQueries : Math.min(2,maxQueries)));
-  const indices = [...Array.from({length:Math.min(budget,fullPlan.length-start)},(_,i)=>start+i),...retryCursors].slice(0,budget);
+  const retryBudget = retryCursors.length && start < fullPlan.length && budget > 1 ? 1 : start >= fullPlan.length ? budget : 0;
+  const indices = [...retryCursors.slice(0,retryBudget),...Array.from({length:Math.min(budget-retryBudget,fullPlan.length-start)},(_,i)=>start+i)].slice(0,budget);
   let nextCursor = start, blocked = false;
   for (const [index, position] of indices.entries()) {
     const search = fullPlan[position];
@@ -78,7 +79,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         ...(searxUrl && authToken ? {authorization:`Bearer ${authToken}`} : {})});
       if (response.status !== 200) throw Error(`HTTP ${response.status}`);
       data = JSON.parse(response.body);
-      if (!Array.isArray(data.results)) throw Error('Resposta de descoberta inválida.');
+      if (!Array.isArray(data?.results)) throw Error('Resposta de descoberta inválida.');
       cache?.set(url.href,data,report.retrievedAt);
       report.cacheHit=false;
       }
