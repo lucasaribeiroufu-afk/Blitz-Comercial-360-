@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - 'blitz-ativa/**'
-      - 'src/server/ativaBatch.js'
+      - 'src/server/**'
       - 'semantic-intent/**'
       - '.github/workflows/blitz-ativa.yml'
   pull_request:
