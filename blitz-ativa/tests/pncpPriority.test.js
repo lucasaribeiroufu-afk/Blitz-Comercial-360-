@@ -68,3 +68,16 @@ test('PNCP accepts same-origin gateway alias only for identical resource',async(
  }});
  assert.equal(result.records.length,1);assert.ok(calls[1].includes('/pncp-api/'));
 });
+
+test('PNCP missing redirect location allows only a single canonical slash probe',async()=>{
+ const calls=[];
+ const result=await procurement({location:'Brasil',query:'sulfato',sources:['https://pncp.gov.br/app/editais/12345678000199/2026/2'],pncpPages:1},{now,delayMs:0,read:async url=>{
+ calls.push(url);
+ if(url.endsWith('/compras/2026/2'))return {status:301,headers:{}};
+ if(url.endsWith('/compras/2026/2/'))return {status:200,body:JSON.stringify(notice(2,'Sulfato'))};
+ if(url.includes('/itens'))return {status:200,body:JSON.stringify([{numeroItem:1,descricao:'Sulfato'}])};
+ return {status:200,body:JSON.stringify({data:[],totalPaginas:0})};
+ }});
+ assert.equal(result.records.length,1);
+ assert.equal(calls[1],calls[0]+'/');
+});

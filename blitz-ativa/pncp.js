@@ -31,7 +31,14 @@ export async function procurement(options, {read = rawRead, now = Date.now(), de
       const response=await read(url.href,{timeout:Math.max(1,Math.min(20000,deadline-Date.now())),maxBytes:4000000});
       if([301,302,307,308].includes(response.status)){
         const location=response.headers?.location;
-        if(typeof location!=='string'||!location.trim())throw Error('PNCP redirect missing location');
+        if(typeof location!=='string'||!location.trim()){
+          // A malformed redirect is not followed. A single canonical trailing-slash
+          // variant of the same official resource may be tried, within the budget.
+          if(redirects===0 && url.pathname.startsWith('/api/pncp/') && !url.pathname.endsWith('/')){
+            url.pathname+='/';continue;
+          }
+          throw Error('PNCP redirect missing location');
+        }
         if(redirects===2)throw Error('PNCP redirect limit');
         const target=new URL(location,url);
         const resource=p=>p.replace(/^\/pncp-api\//,'/api/pncp/').replace(/\/$/,'');
