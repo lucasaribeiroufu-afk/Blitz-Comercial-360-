@@ -1,7 +1,7 @@
 name: Semantic intent tests
 on:
   push:
-    branches: [feat/semantic-intent-planner]
+    branches: [main, feat/semantic-intent-planner]
   pull_request:
     paths:
       - 'semantic-intent/**'
