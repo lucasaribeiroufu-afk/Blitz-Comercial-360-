@@ -6,6 +6,7 @@ import {createDiscoveryCache} from '../blitz-ativa/discoveryCache.js';
 import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
 import {noticeResearch} from '../blitz-ativa/noticeResearch.js';
+import {institutionalReferences} from './institutional-references.mjs';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(request.version!==1||typeof request.product!=='string') throw Error('Invalid request');
 const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],sources:request.sources||[],maxPages:12,maxDepth:1});
@@ -43,6 +44,7 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  observedAt:x.evidence?.intent?.retrievedAt||new Date().toISOString(),evidence:x.intent,
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit,estimatedUnitPrice:x.estimatedUnitPrice,estimatedTotalPrice:x.estimatedTotalPrice
 }));
+report.institutionalReferences=institutionalReferences(discovery);
 report.institutionalDiscovery={seedSources:result.report.institutionalSeeds||[],observations:result.documents?.length||0,verifiedBuyers:false};
 report.searchEfficiency={readiness,fallback:discovery.fallback||{attempted:false},discoveryElapsedMs,configuredConcurrency:authToken?2:1,cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
 report.sourceProductivity=summarizeProductivity(discovery.reports);
