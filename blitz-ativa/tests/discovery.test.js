@@ -179,8 +179,15 @@ test('partial engines with zero accepted results preserve retry positions',async
 });
 
 test('invalid discovery diagnostics classify reasons without exposing URLs',async()=>{
- const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'http://public.example/'},{url:'https://public.example/?token=example'},{url:'https://public.example/%ZZ'}, {url:'not-a-url'}]})})});
+ const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'ftp://public.example/'},{url:'https://public.example/?token=example'},{url:'https://public.example/%ZZ'}, {url:'not-a-url'}]})})});
  assert.equal(result.reports[0].discardedInvalid,4);
- assert.deepEqual(result.reports[0].invalidReasons,{unsupported_url_scheme_or_authority:1,credential_like_query:1,malformed_uri_encoding:1,invalid_url:1});
+ assert.deepEqual(result.reports[0].invalidReasons,{unsupported_scheme:1,credential_like_query:1,malformed_uri_encoding:1,invalid_url:1});
  assert.equal(result.sources.length,0);
+});
+
+test('ordinary HTTP discovery references upgrade to HTTPS without weakening authority checks',async()=>{
+ const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'http://paint.example/impermeabilizantes',title:'Tinta impermeabilizante'},{url:'http://user:pass@paint.example/',title:'Tinta impermeabilizante'},{url:'http://paint.example:8080/',title:'Tinta impermeabilizante'}]})})});
+ assert.deepEqual(result.sources,['https://paint.example/impermeabilizantes']);
+ assert.equal(result.reports[0].httpsUpgraded,1);
+ assert.deepEqual(result.reports[0].invalidReasons,{embedded_credentials:1,unsupported_port:1});
 });
