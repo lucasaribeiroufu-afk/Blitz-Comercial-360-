@@ -191,3 +191,13 @@ test('ordinary HTTP discovery references upgrade to HTTPS without weakening auth
  assert.equal(result.reports[0].httpsUpgraded,1);
  assert.deepEqual(result.reports[0].invalidReasons,{embedded_credentials:1,unsupported_port:1});
 });
+
+test('failed retry rotates behind other pending queries instead of starving them',async()=>{
+ const options={searxUrl:'https://search.example/',maxQueries:2,delayMs:0,read:async()=>({status:503,body:''})};
+ const first=await discover(input,{...options,cursor:3,retryCursors:[0,1,2]});
+ assert.deepEqual(first.reports.map(r=>r.position),[0,3]);
+ assert.deepEqual(first.retryCursors,[1,2,0,3]);
+ const second=await discover(input,{...options,cursor:first.nextCursor,retryCursors:first.retryCursors,planId:first.planId});
+ assert.deepEqual(second.reports.map(r=>r.position),[1,4]);
+ assert.deepEqual(second.retryCursors,[2,0,3,1,4]);
+});
