@@ -18,7 +18,9 @@ export function marketDemandQueries(input){
  if(!product)return [];
  const region=input.location==='Brasil'?'':String(input.location||'').replace(/["\\]/g,' ').slice(0,100);
  const waterChemical=/sulfato\s+de\s+alum[ií]nio/i.test(product);
+ // Broaden only discovery for a recognized chemical family, not qualification.
+ const discoveryProduct=waterChemical?'("sulfato de alumínio" OR "sulfato aluminico" OR "aluminium sulfate" OR "aluminum sulfate")':`"${product}"`;
  const priority=waterChemical?['water','public','chemical','industrial','commerce']: [];
  const ordered=[...MARKETS].sort((a,b)=>(priority.includes(a[0])?priority.indexOf(a[0]):priority.length)-(priority.includes(b[0])?priority.indexOf(b[0]):priority.length));
- return ordered.map(([sector,terms])=>({purpose:'market_'+sector,sector,query:[`"${product}"`,region,terms,'("cotação" OR "aquisição" OR "compras" OR "licitação" OR "orçamento")'].filter(Boolean).join(' '),evidenceRequired:true}));
+ return ordered.map(([sector,terms])=>({purpose:'market_'+sector,sector,query:[discoveryProduct,region,terms,'("cotação" OR "aquisição" OR "compras" OR "licitação" OR "orçamento")'].filter(Boolean).join(' '),evidenceRequired:true}));
 }
