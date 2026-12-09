@@ -177,3 +177,10 @@ test('partial engines with zero accepted results preserve retry positions',async
  const result=await discover(input,{searxUrl:'https://search.example/',maxQueries:2,delayMs:0,read:async()=>({status:200,body:JSON.stringify({results:[],unresponsive_engines:[['engine','timeout']]})})});
  assert.deepEqual(result.retryCursors,[0,1]);assert.equal(result.nextCursor,2);
 });
+
+test('invalid discovery diagnostics classify reasons without exposing URLs',async()=>{
+ const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'http://public.example/'},{url:'https://public.example/?token=example'},{url:'https://public.example/%ZZ'}, {url:'not-a-url'}]})})});
+ assert.equal(result.reports[0].discardedInvalid,4);
+ assert.deepEqual(result.reports[0].invalidReasons,{unsupported_url_scheme_or_authority:1,credential_like_query:1,malformed_uri_encoding:1,invalid_url:1});
+ assert.equal(result.sources.length,0);
+});
