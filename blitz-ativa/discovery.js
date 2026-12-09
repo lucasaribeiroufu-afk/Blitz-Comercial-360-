@@ -92,7 +92,16 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       report.examined = Math.min(20,data.results.length);
       for (const item of data.results.slice(0,20)) {
         try {
-          const link = canonicalUrl(item.url);
+          // Upgrade only ordinary HTTP discovery references. The crawler still
+          // requires public DNS, verified HTTPS and original-page evidence.
+          let candidateUrl=item.url;
+          const candidate=new URL(candidateUrl);
+          if(candidate.protocol==='http:' && !candidate.username && !candidate.password && !candidate.port){
+            candidate.protocol='https:';
+            candidateUrl=candidate.href;
+            report.httpsUpgraded=(report.httpsUpgraded||0)+1;
+          }
+          const link = canonicalUrl(candidateUrl);
           const snippet=`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`;
           if (!(search.applicationTerm ? applicationEvidence(snippet,input)===search.applicationTerm || !!applicationEvidence(snippet,input) : discoveryRelevant(snippet,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input))) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
@@ -107,7 +116,12 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
           const message=String(error?.message || '');
           const reason=error instanceof URIError ? 'malformed_uri_encoding' :
             message==='URL contém possível credencial.' ? 'credential_like_query' :
-            message==='A fonte deve usar HTTPS público sem credenciais.' ? 'unsupported_url_scheme_or_authority' :
+            message==='A fonte deve usar HTTPS público sem credenciais.' ? (() => {
+              try {
+                const u=new URL(item.url);
+                return u.username||u.password ? 'embedded_credentials' : u.port ? 'unsupported_port' : 'unsupported_scheme';
+              } catch {return 'invalid_url';}
+            })() :
             error?.code==='ERR_INVALID_URL' ? 'invalid_url' : 'other_processing_error';
           report.invalidReasons ??= {};
           report.invalidReasons[reason]=(report.invalidReasons[reason]||0)+1;
