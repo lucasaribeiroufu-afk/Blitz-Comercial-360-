@@ -9,3 +9,9 @@ test('only public institutional references, no inferred demand',()=>{
 test('bounded results and valid retrieval date',()=>{
  assert.deepEqual(institutionalReferences({candidates:[...Array(20).fill(row('https://www.gov.br/',{retrievedAt:'invalid'})),row('https://www.gov.br/ok')]}),[]);
 });
+
+test('explicit exact corporate domains are exported for review only',()=>{
+ const x=institutionalReferences({candidates:[row('https://wwwapp.copasa.com.br/servicos/'),row('https://wwwapp.copasa.com.br.evil.example/'),row('https://copasa.com.br/'),row('https://wwwapp.copasa.com.br/?key=bad')]},['wwwapp.copasa.com.br']);
+ assert.deepEqual(x.map(r=>r.url),['https://wwwapp.copasa.com.br/servicos/']);
+ assert.equal(x[0].reviewed,false);assert.equal(x[0].purchaseIntent,'not_assessed');
+});
