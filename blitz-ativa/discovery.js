@@ -101,7 +101,17 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
           group.push(link);
           if (!candidates.has(link)) candidates.set(link,{url:link,title:String(item.title || '').slice(0,300),
             purpose:search.purpose,query:search.query,source:engine,retrievedAt:report.retrievedAt,status:'discovered'});
-        } catch { report.discardedInvalid=(report.discardedInvalid||0)+1; }
+        } catch (error) {
+          report.discardedInvalid=(report.discardedInvalid||0)+1;
+          // Classify locally, without leaking URLs, query strings, or exception messages.
+          const message=String(error?.message || '');
+          const reason=error instanceof URIError ? 'malformed_uri_encoding' :
+            message==='URL contém possível credencial.' ? 'credential_like_query' :
+            message==='A fonte deve usar HTTPS público sem credenciais.' ? 'unsupported_url_scheme_or_authority' :
+            error?.code==='ERR_INVALID_URL' ? 'invalid_url' : 'other_processing_error';
+          report.invalidReasons ??= {};
+          report.invalidReasons[reason]=(report.invalidReasons[reason]||0)+1;
+        }
       }
       report.accepted = group.length;
       groups.push({position,group});
