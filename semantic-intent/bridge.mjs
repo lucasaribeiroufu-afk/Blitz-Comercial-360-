@@ -45,7 +45,8 @@ const sherlockCandidates=report.officialOpportunities.filter(x=>x.name&&x.locati
  proposalDeadline:x.proposalDeadline,cnpj:x.cnpj,quantity:x.quantity,unit:x.unit,estimatedUnitPrice:x.estimatedUnitPrice,estimatedTotalPrice:x.estimatedTotalPrice
 }));
 report.institutionalReferences=institutionalReferences(discovery,request.institutionalHosts);
-report.institutionalDiscovery={seedSources:result.report.institutionalSeeds||[],observations:result.documents?.length||0,verifiedBuyers:false};
+report.institutionalDiscovery={seedSources:result.report.institutionalSeeds||[],observations:result.documents?.length||0,verifiedBuyers:false,
+ pageOutcomes:result.report.reports.filter(r=>typeof r.url==='string').map(r=>({status:r.status,diagnostic:r.status==='collected'?null:/HTTP (401|403|429)/.test(String(r.reason||''))?'access_refused':r.status==='blocked'?'blocked':r.status==='failed'?'collection_failed':null})).reduce((a,r)=>{const key=r.status+':'+(r.diagnostic||'none');a[key]=(a[key]||0)+1;return a;},{})};
 report.searchEfficiency={readiness,fallback:discovery.fallback||{attempted:false},discoveryElapsedMs,configuredConcurrency:authToken?2:1,cacheHits:discovery.reports.filter(x=>x.cacheHit===true).length,networkAttempts:discovery.reports.filter(x=>Number.isInteger(x.position)&&x.cacheHit!==true).length};
 report.sourceProductivity=summarizeProductivity(discovery.reports);
 report.recordBreakdown={purchaseMentions:result.report.purchaseMentions,corporateContacts:result.report.corporateContacts,regionalUnconfirmed:result.report.regionalUnconfirmed,types:[...new Set(result.records.map(x=>x.recordType))].map(type=>({type,count:result.records.filter(x=>x.recordType===type).length}))};
