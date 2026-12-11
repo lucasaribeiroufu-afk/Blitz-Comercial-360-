@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "sulfato-alias-market-20261209-05",
+  "id": "sulfato-direct-institutional-20261210-06",
   "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
     "sulfato de alumínio líquido 25% de ativo",
@@ -11,38 +11,19 @@
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 25,
+  "cursor": 4,
   "retryCursors": [
+    0,
     1,
     2,
-    3,
-    4,
-    5,
-    6,
-    7,
-    8,
-    9,
-    10,
-    11,
-    12,
-    13,
-    14,
-    15,
-    16,
-    17,
-    18,
-    19,
-    20,
-    21,
-    0,
-    22,
-    23,
-    24
+    3
   ],
   "sources": [
-    "https://pncp.gov.br/app/editais/19659196000159/2026/11"
+    "https://pncp.gov.br/app/editais/19659196000159/2026/11",
+    "https://pncp.gov.br/app/editais/18196469000103/2026/37",
+    "https://www.saaelagoa.mg.gov.br/uploads/pca/2026.pdf"
   ],
-  "planId": "0ca7db2f41e09c3106d23ab390bf6f98124b873113208f5695fee30aa68e5b7c",
+  "planId": "5069344af556fcca4a0e86be332bb4318fa4244f231616c3717ae1617c307db5",
   "institutionalHosts": [
     "www.raizen.com.br",
     "www.brf-global.com",
