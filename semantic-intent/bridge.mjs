@@ -7,6 +7,7 @@ import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
 import {noticeResearch} from '../blitz-ativa/noticeResearch.js';
 import {institutionalReferences} from './institutional-references.mjs';
+import {fallbackReason,mergeFallback} from './fallback-policy.mjs';
 const request=JSON.parse(await readFile(process.argv[2],'utf8'));
 if(request.version!==1||typeof request.product!=='string') throw Error('Invalid request');
 const input=config({query:request.product,location:request.region||'Brasil',audience:request.audience||'both',wide:true,discover:true,pncp:request.pncp!==false,alternatives:request.alternatives||[],sources:request.sources||[],maxPages:12,maxDepth:1});
@@ -28,11 +29,10 @@ const searchDeadline=Date.now()+90000;
 const discoveryStartedAt=Date.now();
 const primary=await discover(input,{cache,concurrency:authToken?2:1,deadline:Date.now()+35000,maxQueries:4,cursor:Number.isInteger(request.cursor)?request.cursor:0,planId:request.planId,retryCursors:request.retryCursors,...(!authToken?{searxUrl:''}:{authToken})});
 let discovery=primary;
-const fallbackAllowed=!primary.blocked && authToken && primary.sources.length===0 && primary.reports.some(r=>r.status==='failed'||r.status==='limited');
-if(fallbackAllowed && Date.now()+5000<searchDeadline){
- const fallback=await discover(input,{cache,searxUrl:'',maxQueries:2,deadline:Math.min(searchDeadline-3000,Date.now()+12000),cursor:Number.isInteger(request.cursor)?request.cursor:0,planId:request.planId,retryCursors:request.retryCursors});
- // A fallback result never clears the primary engine retry queue or advances its cursor.
- discovery={...primary,sources:[...new Set([...primary.sources,...fallback.sources])].slice(0,20),candidates:[...primary.candidates,...fallback.candidates].slice(0,20),reports:[...primary.reports,...fallback.reports],fallback:{attempted:true,source:'Mwmbl',sources:fallback.sources.length}};
+const reason=fallbackReason(primary,{authenticated:Boolean(authToken),remainingMs:searchDeadline-Date.now()});
+if(reason){
+ const fallback=await discover(input,{cache,searxUrl:'',authToken:'',maxQueries:2,deadline:Math.min(searchDeadline-3000,Date.now()+12000),cursor:Number.isInteger(request.cursor)?request.cursor:0,planId:request.planId,retryCursors:request.retryCursors});
+ discovery=mergeFallback(primary,fallback,reason);
 }
 const discoveryElapsedMs=Date.now()-discoveryStartedAt;
 const [result,youtube]=await Promise.all([run(input,{deadline:searchDeadline,pncpDeadline:Date.now()+120000,discover:async()=>discovery}),collectYoutube({...input,sources:[...new Set([...input.sources,...discovery.sources])]},{deadline:Date.now()+65000})]);
