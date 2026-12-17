@@ -53,6 +53,17 @@ export function discoveryPlan(input) {
   return plan.filter((item,index)=>plan.findIndex(other=>other.query === item.query) === index);
 }
 
+// Channel-restricted queries must actually point to the named platform. Never unwrap redirects.
+const CHANNEL_DOMAINS={facebook_groups:['facebook.com'],facebook_public:['facebook.com'],instagram:['instagram.com'],youtube:['youtube.com','youtu.be'],tiktok:['tiktok.com'],mercado_livre:['mercadolivre.com.br'],shopee:['shopee.com.br'],reclame_aqui:['reclameaqui.com.br']};
+export function channelAllows(purpose,link){
+ const channel=purpose.replace(/^(channel|problem)_/,'');
+ const domains=CHANNEL_DOMAINS[channel];
+ if(!domains||! /^(channel|problem)_/.test(purpose))return true;
+ const url=new URL(link),host=url.hostname.toLowerCase();
+ if(!domains.some(domain=>host===domain||host.endsWith('.'+domain)))return false;
+ return channel!=='facebook_groups'||/^\/groups(?:\/|$)/.test(url.pathname);
+}
+
 // Search results supply discovery URLs only. Qualification always reads the original page.
 export async function discover(input, {read = rawRead, deadline = Infinity,
   searxUrl = process.env.BLITZ_ATIVA_SEARXNG_URL || infrastructure.searxUrl, authToken = process.env.BLITZ_ATIVA_SEARXNG_AUTH_TOKEN, maxQueries = 4, cursor = 0, retryCursors: pendingRetries = [], planId: previousPlanId, delayMs = 1100, cache, concurrency = 1, productivityHistory = []} = {}) {
@@ -107,6 +118,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
             report.httpsUpgraded=(report.httpsUpgraded||0)+1;
           }
           const link = canonicalUrl(candidateUrl);
+          if(!channelAllows(search.purpose,link)){report.discardedChannel=(report.discardedChannel||0)+1;continue;}
           const snippet=`${item.title || ''} ${item.content || ''} ${decodeURIComponent(new URL(link).pathname)}`;
           if (!(search.applicationTerm ? applicationEvidence(snippet,input)===search.applicationTerm || !!applicationEvidence(snippet,input) : discoveryRelevant(snippet,search.semanticTerm ? {...input,alternatives:[...(input.alternatives || []),search.semanticTerm]} : input))) {
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;

@@ -201,3 +201,11 @@ test('failed retry rotates behind other pending queries instead of starving them
  assert.deepEqual(second.reports.map(r=>r.position),[1,4]);
  assert.deepEqual(second.retryCursors,[2,0,3,1,4]);
 });
+
+test('channel-specific search excludes unrelated domains and lookalike hosts without unwrapping redirects',async()=>{
+ const local={...input,audience:'b2c'};
+ const position=discoveryPlan(local).findIndex(x=>x.purpose==='channel_shopee');
+ assert.ok(position>=0);
+ const result=await discover(local,{cursor:position,maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://unrelated.example/paint',title:'Tinta impermeabilizante'},{url:'https://shopee.com.br.evil.example/paint',title:'Tinta impermeabilizante'},{url:'https://shopee.com.br/paint',title:'Tinta impermeabilizante'}]})})});
+ assert.deepEqual(result.sources,['https://shopee.com.br/paint']);assert.equal(result.reports[0].discardedChannel,2);
+});
