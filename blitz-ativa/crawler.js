@@ -3,6 +3,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
 import {rawRead, userAgent} from './http.js';
 import {extract} from './extract.js';
+import {parsePublicPdf,REVIEWED_PDF_SOURCES} from './publicPdf.js';
 import {collectionDiagnostic,retryableCollection} from './collection-policy.js';
 
 export async function crawl(options, {read = rawRead, delayMs = 1000, deadline = Infinity, onPage = () => {}} = {}) {
@@ -11,7 +12,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
   const visited = new Set(options.visitedSources || []), queued = new Set(options.sources);
   const queue = options.sources.map(url => ({url, depth:0}));
   const pages = [], documents = [], records = new Map();
-  async function pacedRead(url, minimum = delayMs) {
+  async function pacedRead(url, minimum = delayMs, allowPdf = false) {
     const host = new URL(url).hostname;
     const wait = Math.max(0, (lastRequest.get(host) || 0) + minimum - Date.now());
     if (Date.now()+wait+50 >= deadline) throw Error('janela_de_execucao_esgotada');
@@ -19,7 +20,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const remaining=deadline-Date.now();
     if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
-    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25))});
+    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true}:{})});
   }
   async function policy(url) {
     const origin = new URL(url).origin;
@@ -46,7 +47,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
       if (!hosts.has(new URL(url).hostname)) throw Error('redirecionamento_fora_do_escopo');
       // Check each redirect destination before requesting its content.
       const minimum = await policy(url);
-      const response = await pacedRead(url, minimum);
+      const response = await pacedRead(url, minimum, url===initial && REVIEWED_PDF_SOURCES.has(url));
       if ([301,302,303,307,308].includes(response.status)) {
         if (!response.headers.location) throw Error('redirecionamento_sem_destino');
         url = canonicalUrl(new URL(response.headers.location, url).href);
@@ -56,7 +57,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
         if(response.status===429)originRefusals.set(new URL(url).origin,'HTTP 429');
         throw Error(`HTTP ${response.status}`);
       }
-      return {url, html:response.body};
+      return {url, html:response.body, format:response.format};
     }
     throw Error('limite_de_redirecionamentos');
   }
@@ -70,13 +71,14 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
       report.attempts++;
       try {
         const page = await pageRead(next.url);
-        const result = extract(page.html, page.url, options);
+        const result = page.format==='pdf' ? parsePublicPdf(page.html,page.url,{deadline}) : extract(page.html, page.url, options);
         report.status = result.blocked ? 'blocked' : 'collected';
         report.reason = result.blocked || '';
         report.diagnostic = result.blocked ? 'content_blocked' : 'none';
         report.discarded = result.discarded || {};
         report.contentHash = result.contentHash;
         if (result.document) documents.push(result.document);
+        if (result.documents) documents.push(...result.documents);
         for (const record of result.records) records.set(record.key, record);
         if (!result.blocked && next.depth < options.maxDepth)
           for (const link of [...(result.socialLinks || []),...result.links]) {
