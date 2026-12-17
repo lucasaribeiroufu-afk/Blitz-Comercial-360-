@@ -49,3 +49,13 @@ test('all transient original failures restore productive query positions without
  assert.deepEqual(collectionRetryPositions(primary,[{status:'blocked',diagnostic:'access_refused'}]),{retryCursors:[3],requeued:0});
  assert.deepEqual(collectionRetryPositions(primary,[{status:'collected',diagnostic:'none'},{status:'failed',diagnostic:'dns_transient'}]),{retryCursors:[3],requeued:0});
 });
+
+test('query-specific recovery preserves productive transient and unattempted groups without retrying blocked or collected groups',()=>{
+ const primary={nextCursor:8,retryCursors:[0],querySources:[{position:1,sources:['a']},{position:2,sources:['b']},{position:3,sources:['c']},{position:4,sources:['d']},{position:5,sources:['a','b']},{position:6,sources:['e']}]};
+ const pages=[{url:'a',status:'failed',diagnostic:'dns_transient'},{url:'b',status:'collected'},{url:'c',status:'blocked',diagnostic:'access_refused'},{url:'e',status:'failed',diagnostic:'budget_exhausted'}];
+ assert.deepEqual(collectionRetryPositions(primary,pages),{retryCursors:[0,1,4,6],requeued:3});
+});
+test('collection summary distinguishes deferred pages from actual read attempts and phases',()=>{
+ const s=summarizeCollection([{url:'a',status:'failed',diagnostic:'dns_transient',phase:'robots',attempts:2,networkReadAttempts:2},{url:'b',status:'failed',diagnostic:'dns_transient',phase:'robots',deferred:true,attempts:1,networkReadAttempts:0},{url:'c',status:'collected',phase:'extract',attempts:1,networkReadAttempts:2}],planSources(['a','b','c']));
+ assert.deepEqual(s.byPhase,{robots:2,extract:1});assert.equal(s.deferred,1);assert.equal(s.retries,1);assert.equal(s.networkReadAttempts,4);assert.equal(JSON.stringify(s).includes('https://'),false);
+});

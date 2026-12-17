@@ -40,11 +40,17 @@ export function retryableCollection(diagnostic) {
 }
 
 export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
-  const byDiagnostic={},byOrigin={};
+  const byDiagnostic={},byOrigin={},byPhase={};
+  let deferred=0,retries=0,networkReadAttempts=0;
   const planned={explicit:0,discovered:0,institutional:0};
   for(const url of plan.sources)planned[plan.origins[url]]++;
   for(const page of pages){
     const origin=plan.origins[page.url]||'linked';
+    if(page.deferred)deferred++;
+    retries+=Math.max(0,(page.attempts||1)-1);
+    networkReadAttempts+=page.networkReadAttempts||0;
+    const phase=['robots','document','extract'].includes(page.phase)?page.phase:'unknown';
+    byPhase[phase]=(byPhase[phase]||0)+1;
     const diagnostic=page.status==='collected'?'none':page.diagnostic||'collection_error';
     const key=page.status+':'+diagnostic;
     byDiagnostic[key]=(byDiagnostic[key]||0)+1;
@@ -52,12 +58,18 @@ export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
     bucket.attempted++;
     if(['collected','blocked','failed'].includes(page.status))bucket[page.status]++;
   }
-  return {planned,byOrigin,byDiagnostic,unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
+  return {planned,byOrigin,byDiagnostic,byPhase,deferred,retries,networkReadAttempts,unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
 }
 
 // Preserve query positions after a purely transient collection failure. Never retry an access refusal.
 export function collectionRetryPositions(primary, pageReports){
  const existing=[...new Set(primary?.retryCursors||[])];
+ if(Array.isArray(primary?.querySources)){
+  const outcomes=new Map(pageReports.map(p=>[p.url,p]));
+  const positions=primary.querySources.filter(g=>Number.isInteger(g.position)&&g.position>=0&&g.position<primary.nextCursor&&g.sources?.length&&g.sources.every(url=>{const p=outcomes.get(url);return !p||(p.status==='failed'&&(retryableCollection(p.diagnostic)||p.diagnostic==='budget_exhausted'));})).map(g=>g.position);
+  const retryCursors=[...new Set([...existing,...positions])];
+  return {retryCursors,requeued:retryCursors.length-existing.length};
+ }
  if(!pageReports.length||pageReports.some(p=>p.status!=='failed'||!retryableCollection(p.diagnostic)))return {retryCursors:existing,requeued:0};
  const positions=(primary.reports||[]).filter(r=>Number.isInteger(r.position)&&r.position>=0&&r.position<primary.nextCursor&&r.accepted>0).map(r=>r.position);
  const retryCursors=[...new Set([...existing,...positions])].filter(n=>Number.isInteger(n)&&n>=0&&n<primary.nextCursor);

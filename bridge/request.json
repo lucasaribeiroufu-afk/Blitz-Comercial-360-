@@ -1,20 +1,23 @@
 {
   "version": 1,
-  "id": "b2c-tinta-d58-20261217",
+  "id": "b2c-tinta-d59-20261217",
   "product": "tinta impermeabilizante",
   "alternatives": [],
   "region": "Brasil",
   "audience": "b2c",
   "pncp": false,
-  "cursor": 7,
+  "cursor": 10,
   "retryCursors": [
-    3,
     1,
     4,
     5,
     6,
     0,
-    2
+    2,
+    3,
+    7,
+    8,
+    9
   ],
   "sources": [],
   "institutionalHosts": [],

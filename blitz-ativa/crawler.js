@@ -12,6 +12,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
   const visited = new Set(options.visitedSources || []), queued = new Set(options.sources);
   const queue = options.sources.map(url => ({url, depth:0}));
   const pages = [], documents = [], records = new Map();
+  let activeReport;
   async function pacedRead(url, minimum = delayMs, allowPdf = false) {
     const host = new URL(url).hostname;
     if(dnsCooldown.has(host))throw Object.assign(Error('DNS temporariamente indisponível nesta janela.'),{code:'EAI_AGAIN',deferred:true});
@@ -21,6 +22,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const remaining=deadline-Date.now();
     if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
+    if(activeReport)activeReport.networkReadAttempts++;
     try{return await read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true,maxBytes:MAX_REVIEWED_PDF_BYTES}:{})});}
     catch(error){if(collectionDiagnostic(error)==='dns_transient')error.failedHost=host;throw error;}
   }
@@ -48,7 +50,9 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     for (let redirects = 0; redirects <= 3; redirects++) {
       if (!hosts.has(new URL(url).hostname)) throw Error('redirecionamento_fora_do_escopo');
       // Check each redirect destination before requesting its content.
+      activeReport.phase='robots';
       const minimum = await policy(url);
+      activeReport.phase='document';
       const response = await pacedRead(url, minimum, url===initial && REVIEWED_PDF_SOURCES.has(url));
       if ([301,302,303,307,308].includes(response.status)) {
         if (!response.headers.location) throw Error('redirecionamento_sem_destino');
@@ -68,11 +72,13 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const next = queue.shift();
     if (visited.has(next.url)) continue;
     visited.add(next.url);
-    const report = {url:next.url, retrievedAt:new Date().toISOString(), attempts:0};
+    const report = {url:next.url, retrievedAt:new Date().toISOString(), attempts:0,networkReadAttempts:0,phase:'unknown'};
+    activeReport=report;
     for (let attempt = 0; attempt < 2; attempt++) {
       report.attempts++;
       try {
         const page = await pageRead(next.url);
+        report.phase='extract';
         const result = page.format==='pdf' ? parsePublicPdf(page.html,page.url,{deadline}) : extract(page.html, page.url, options);
         report.status = result.blocked ? 'blocked' : 'collected';
         report.reason = result.blocked || '';
