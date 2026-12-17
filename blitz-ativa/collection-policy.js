@@ -1,0 +1,54 @@
+// Deterministic source selection and safe, bounded diagnostic categories.
+// Original pages remain the evidence; neither index hits nor source selection qualify buyers.
+export function planSources(explicit=[], seeds=[], discovered=[], limit=20) {
+  const origins=new Map();
+  const add=(url,origin)=>{if(!origins.has(url)&&origins.size<limit) origins.set(url,origin);};
+  for(const url of explicit)add(url,'explicit');
+  for(let i=0;i<Math.max(seeds.length,discovered.length)&&origins.size<limit;i++){
+    if(i<discovered.length)add(discovered[i],'discovered');
+    if(i<seeds.length)add(seeds[i],'institutional');
+  }
+  return {sources:[...origins.keys()],origins:Object.fromEntries(origins)};
+}
+
+export function collectionDiagnostic(error) {
+  const message=String(error?.message??error??'');
+  const code=String(error?.code??'');
+  const http=message.match(/\bHTTP (\d{3})\b/);
+  if(/janela_de_execucao_esgotada/.test(message))return 'budget_exhausted';
+  if(/robots_bloqueado/.test(message))return 'robots_denied';
+  if(/crawl_delay_excede/.test(message))return 'crawl_delay';
+  if(http&&['401','403','429'].includes(http[1]))return 'access_refused';
+  if(/robots_indisponivel/.test(message))return 'robots_unavailable';
+  if(/redirecionamento/.test(message))return 'redirect_restricted';
+  if(/privado|reservado/i.test(message))return 'private_address';
+  if(/Tipo de conteúdo fora do escopo/.test(message))return 'unsupported_content';
+  if(/Documento excede/.test(message))return 'size_limit';
+  if(/ENOTFOUND/.test(code+' '+message))return 'dns_not_found';
+  if(/EAI_AGAIN/.test(code+' '+message))return 'dns_transient';
+  if(/CERT|TLS|SSL/i.test(code+' '+message))return 'tls_error';
+  if(/ETIMEDOUT|Tempo limite|timeout/i.test(code+' '+message))return 'upstream_timeout';
+  if(/ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(code+' '+message))return 'connection_error';
+  if(http)return Number(http[1])>=500||http[1]==='408'?'http_transient':'http_error';
+  return 'collection_error';
+}
+
+export function retryableCollection(diagnostic) {
+  return ['dns_transient','upstream_timeout','connection_error','http_transient'].includes(diagnostic);
+}
+
+export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
+  const byDiagnostic={},byOrigin={};
+  const planned={explicit:0,discovered:0,institutional:0};
+  for(const url of plan.sources)planned[plan.origins[url]]++;
+  for(const page of pages){
+    const origin=plan.origins[page.url]||'linked';
+    const diagnostic=page.status==='collected'?'none':page.diagnostic||'collection_error';
+    const key=page.status+':'+diagnostic;
+    byDiagnostic[key]=(byDiagnostic[key]||0)+1;
+    const bucket=byOrigin[origin]??={attempted:0,collected:0,blocked:0,failed:0};
+    bucket.attempted++;
+    if(['collected','blocked','failed'].includes(page.status))bucket[page.status]++;
+  }
+  return {planned,byOrigin,byDiagnostic,unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
+}
