@@ -23,6 +23,7 @@ export function collectionDiagnostic(error) {
   if(/redirecionamento/.test(message))return 'redirect_restricted';
   if(/privado|reservado/i.test(message))return 'private_address';
   if(/Tipo de conteúdo fora do escopo/.test(message))return 'unsupported_content';
+  if(/^PDF /.test(message))return 'pdf_unreadable';
   if(/Documento excede/.test(message))return 'size_limit';
   if(/ENOTFOUND/.test(code+' '+message))return 'dns_not_found';
   if(/EAI_AGAIN/.test(code+' '+message))return 'dns_transient';
