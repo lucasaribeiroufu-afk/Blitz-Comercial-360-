@@ -7,6 +7,7 @@ import {canonicalUrl} from './config.js';
 import {applicationQueries,applicationEvidence} from './applicationDiscovery.js';
 import {semanticCore} from './semanticCore.js';
 import {discoveryRelevant} from './relevance.js';
+import {spreadSourcesByHost,summarizeHostMix} from './collection-policy.js';
 import {rawRead} from './http.js';
 import infrastructure from './infrastructure.json' with {type:'json'};
 
@@ -145,6 +146,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
         }
       }
       report.accepted = group.length;
+      report.hostMix=summarizeHostMix([...new Set(group)]);
       groups.push({position,group});
       report.status = 'collected';report.received = data.results.length;
       if (data.unresponsive_engines?.length) {report.status='limited';report.reason='Parte dos mecanismos de pesquisa está indisponível.';}
@@ -173,7 +175,7 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
     if(wave.some(report=>report.status==='blocked')){blocked=true;break;}
   }
   groups.sort((a,b)=>a.position-b.position);
-  const ranked = [...new Set(Array.from({length:20},(_,index)=>groups.map(({group})=>group[index])).flat().filter(Boolean))].slice(0,20);
+  const ranked = spreadSourcesByHost(Array.from({length:20},(_,index)=>groups.map(({group})=>group[index])).flat().filter(Boolean),20);
   return {relevanceVersion:2,planId,planReset:changed,retryCursors,nextCursor,totalQueries:fullPlan.length,hasMore:!blocked && (nextCursor<fullPlan.length || retryCursors.length>0),blocked,querySources:groups.map(({position,group})=>({position,sources:[...new Set(group)]})),sources:ranked,candidates:ranked.map(url=>candidates.get(url)),reports,
     coverage:searxUrl ? 'Índice do SearXNG configurado, incluindo consultas por redes e experiências.' :
       'Índice público Mwmbl com cobertura limitada. Acesso anônimo sujeito à quota e disponibilidade do serviço. SearXNG próprio amplia as consultas.'};

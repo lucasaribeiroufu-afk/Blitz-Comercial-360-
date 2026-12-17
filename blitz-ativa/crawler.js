@@ -22,7 +22,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const remaining=deadline-Date.now();
     if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
-    if(activeReport)activeReport.networkReadAttempts++;
+    if(activeReport){activeReport.networkReadAttempts++;activeReport.networkReadHosts.push(host);}
     try{return await read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true,maxBytes:MAX_REVIEWED_PDF_BYTES}:{})});}
     catch(error){if(collectionDiagnostic(error)==='dns_transient')error.failedHost=host;throw error;}
   }
@@ -72,7 +72,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const next = queue.shift();
     if (visited.has(next.url)) continue;
     visited.add(next.url);
-    const report = {url:next.url, retrievedAt:new Date().toISOString(), attempts:0,networkReadAttempts:0,phase:'unknown'};
+    const report = {url:next.url, retrievedAt:new Date().toISOString(), attempts:0,networkReadAttempts:0,networkReadHosts:[],phase:'unknown'};
     activeReport=report;
     for (let attempt = 0; attempt < 2; attempt++) {
       report.attempts++;

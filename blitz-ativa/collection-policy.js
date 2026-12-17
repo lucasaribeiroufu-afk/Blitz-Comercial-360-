@@ -1,5 +1,25 @@
 // Deterministic source selection and safe, bounded diagnostic categories.
 // Original pages remain the evidence; neither index hits nor source selection qualify buyers.
+// Hostname stays internal; report only fixed categories and counts.
+const HOST_CATEGORIES={facebook:['facebook.com'],instagram:['instagram.com'],youtube:['youtube.com','youtu.be'],tiktok:['tiktok.com'],mercado_livre:['mercadolivre.com.br'],shopee:['shopee.com.br'],reclame_aqui:['reclameaqui.com.br'],reddit:['reddit.com'],public_procurement:['pncp.gov.br']};
+function hostOf(url){try{return new URL(url).hostname.toLowerCase().replace(/\.$/,'');}catch{return null;}}
+function hostCategory(host){
+ for(const [category,domains] of Object.entries(HOST_CATEGORIES))
+  if(domains.some(domain=>host===domain||host.endsWith('.'+domain)))return category;
+ return 'other';
+}
+export function summarizeHostMix(urls=[]){
+ const hosts=new Map(),byCategory={};let invalid=0;
+ for(const url of urls){const host=hostOf(url);if(!host){invalid++;continue;}hosts.set(host,(hosts.get(host)||0)+1);const k=hostCategory(host);byCategory[k]=(byCategory[k]||0)+1;}
+ return {uniqueHosts:hosts.size,maxReferencesPerHost:Math.max(0,...hosts.values()),byCategory,invalid};
+}
+export function spreadSourcesByHost(urls=[],limit=20){
+ const buckets=new Map();
+ for(const url of new Set(urls)){const host=hostOf(url);if(!host)continue;if(!buckets.has(host))buckets.set(host,[]);buckets.get(host).push(url);}
+ const result=[];for(let i=0;result.length<limit;i++){let added=false;for(const bucket of buckets.values()){if(i<bucket.length){result.push(bucket[i]);added=true;if(result.length===limit)break;}}if(!added)break;}
+ return result;
+}
+
 export function planSources(explicit=[], seeds=[], discovered=[], limit=20) {
   const origins=new Map();
   const add=(url,origin)=>{if(!origins.has(url)&&origins.size<limit) origins.set(url,origin);};
@@ -41,6 +61,7 @@ export function retryableCollection(diagnostic) {
 
 export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
   const byDiagnostic={},byOrigin={},byPhase={};
+  const readUrls=[];
   let deferred=0,retries=0,networkReadAttempts=0;
   const planned={explicit:0,discovered:0,institutional:0};
   for(const url of plan.sources)planned[plan.origins[url]]++;
@@ -49,6 +70,7 @@ export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
     if(page.deferred)deferred++;
     retries+=Math.max(0,(page.attempts||1)-1);
     networkReadAttempts+=page.networkReadAttempts||0;
+    for(const host of page.networkReadHosts||[])readUrls.push('https://'+host+'/');
     const phase=['robots','document','extract'].includes(page.phase)?page.phase:'unknown';
     byPhase[phase]=(byPhase[phase]||0)+1;
     const diagnostic=page.status==='collected'?'none':page.diagnostic||'collection_error';
@@ -58,7 +80,7 @@ export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
     bucket.attempted++;
     if(['collected','blocked','failed'].includes(page.status))bucket[page.status]++;
   }
-  return {planned,byOrigin,byDiagnostic,byPhase,deferred,retries,networkReadAttempts,unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
+  return {planned,byOrigin,byDiagnostic,byPhase,deferred,retries,networkReadAttempts,hostMix:{planned:summarizeHostMix(plan.sources),reported:summarizeHostMix(pages.map(p=>p.url)),networkReads:summarizeHostMix(readUrls)},unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
 }
 
 // Preserve query positions after a purely transient collection failure. Never retry an access refusal.

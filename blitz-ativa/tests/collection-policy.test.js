@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planSources,collectionDiagnostic,retryableCollection,summarizeCollection,collectionRetryPositions} from '../collection-policy.js';
+import {planSources,collectionDiagnostic,retryableCollection,summarizeCollection,collectionRetryPositions,summarizeHostMix,spreadSourcesByHost} from '../collection-policy.js';
 
 test('explicit sources retain priority while discovered and institutional originals alternate',()=>{
  const p=planSources(['a','b'],['s1','s2'],['d1','d2','d3'],6);
@@ -58,4 +58,17 @@ test('query-specific recovery preserves productive transient and unattempted gro
 test('collection summary distinguishes deferred pages from actual read attempts and phases',()=>{
  const s=summarizeCollection([{url:'a',status:'failed',diagnostic:'dns_transient',phase:'robots',attempts:2,networkReadAttempts:2},{url:'b',status:'failed',diagnostic:'dns_transient',phase:'robots',deferred:true,attempts:1,networkReadAttempts:0},{url:'c',status:'collected',phase:'extract',attempts:1,networkReadAttempts:2}],planSources(['a','b','c']));
  assert.deepEqual(s.byPhase,{robots:2,extract:1});assert.equal(s.deferred,1);assert.equal(s.retries,1);assert.equal(s.networkReadAttempts,4);assert.equal(JSON.stringify(s).includes('https://'),false);
+});
+
+test('origin diversity prioritizes distinct hosts without dropping later references within capacity',()=>{
+ const a='https://private-source.example/';const b='https://www.reddit.com/';const c='https://shop.shopee.com.br/';
+ assert.deepEqual(spreadSourcesByHost([a+'1',a+'2',a+'3',b+'1',c+'1',a+'1'],4),[a+'1',b+'1',c+'1',a+'2']);
+});
+test('host audit distinguishes platform categories and does not reveal arbitrary hostnames',()=>{
+ const v=summarizeHostMix(['https://private-source.example/a','https://private-source.example/b','https://shop.shopee.com.br/1','https://shopee.com.br.evil.example/2']);
+ assert.deepEqual(v,{uniqueHosts:3,maxReferencesPerHost:2,byCategory:{other:3,shopee:1},invalid:0});assert.equal(JSON.stringify(v).includes('private-source'),false);
+});
+test('actual read hosts remain aggregate and differ from initial origins after redirects',()=>{
+ const s=summarizeCollection([{url:'https://private.example/a',status:'failed',diagnostic:'dns_transient',networkReadAttempts:2,networkReadHosts:['private.example','www.reddit.com']}],planSources(['https://private.example/a']));
+ assert.equal(s.hostMix.networkReads.uniqueHosts,2);assert.deepEqual(s.hostMix.networkReads.byCategory,{other:1,reddit:1});assert.equal(JSON.stringify(s).includes('private.example'),false);
 });
