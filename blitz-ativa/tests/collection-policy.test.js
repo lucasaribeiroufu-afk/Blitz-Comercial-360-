@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planSources,collectionDiagnostic,retryableCollection,summarizeCollection} from '../collection-policy.js';
+import {planSources,collectionDiagnostic,retryableCollection,summarizeCollection,collectionRetryPositions} from '../collection-policy.js';
 
 test('explicit sources retain priority while discovered and institutional originals alternate',()=>{
  const p=planSources(['a','b'],['s1','s2'],['d1','d2','d3'],6);
@@ -41,4 +41,11 @@ test('summary accounts for original sources and never exports their addresses',(
  assert.equal(s.byOrigin.discovered.collected,1);
  assert.equal(s.byDiagnostic['blocked:access_refused'],1);
  assert.equal(JSON.stringify(s).includes('https://'),false);
+});
+
+test('all transient original failures restore productive query positions without rewinding cursor',()=>{
+ const primary={nextCursor:10,retryCursors:[3],reports:[{position:7,accepted:2},{position:8,accepted:0},{position:9,accepted:1}]};
+ assert.deepEqual(collectionRetryPositions(primary,[{status:'failed',diagnostic:'dns_transient'}]),{retryCursors:[3,7,9],requeued:2});
+ assert.deepEqual(collectionRetryPositions(primary,[{status:'blocked',diagnostic:'access_refused'}]),{retryCursors:[3],requeued:0});
+ assert.deepEqual(collectionRetryPositions(primary,[{status:'collected',diagnostic:'none'},{status:'failed',diagnostic:'dns_transient'}]),{retryCursors:[3],requeued:0});
 });

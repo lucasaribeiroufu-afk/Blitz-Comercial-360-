@@ -8,19 +8,21 @@ import {collectionDiagnostic,retryableCollection} from './collection-policy.js';
 
 export async function crawl(options, {read = rawRead, delayMs = 1000, deadline = Infinity, onPage = () => {}} = {}) {
   const hosts = new Set(options.sources.map(url => new URL(url).hostname));
-  const robots = new Map(), lastRequest = new Map(), originRefusals = new Map();
+  const robots = new Map(), lastRequest = new Map(), originRefusals = new Map(), dnsCooldown = new Set();
   const visited = new Set(options.visitedSources || []), queued = new Set(options.sources);
   const queue = options.sources.map(url => ({url, depth:0}));
   const pages = [], documents = [], records = new Map();
   async function pacedRead(url, minimum = delayMs, allowPdf = false) {
     const host = new URL(url).hostname;
+    if(dnsCooldown.has(host))throw Object.assign(Error('DNS temporariamente indisponível nesta janela.'),{code:'EAI_AGAIN',deferred:true});
     const wait = Math.max(0, (lastRequest.get(host) || 0) + minimum - Date.now());
     if (Date.now()+wait+50 >= deadline) throw Error('janela_de_execucao_esgotada');
     await sleep(wait);
     const remaining=deadline-Date.now();
     if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
-    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true,maxBytes:MAX_REVIEWED_PDF_BYTES}:{})});
+    try{return await read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true,maxBytes:MAX_REVIEWED_PDF_BYTES}:{})});}
+    catch(error){if(collectionDiagnostic(error)==='dns_transient')error.failedHost=host;throw error;}
   }
   async function policy(url) {
     const origin = new URL(url).origin;
@@ -94,6 +96,8 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
         report.diagnostic = collectionDiagnostic(error);
         const blocked = /robots|crawl_delay|HTTP (401|403|429)|redirecionamento|privado|reservado/i.test(error.message);
         report.status = blocked ? 'blocked' : 'failed';
+        if(report.diagnostic==='dns_transient'&&attempt===1&&error.failedHost)dnsCooldown.add(error.failedHost);
+        if(error.deferred){report.deferred=true;break;}
         if (blocked || attempt === 1 || !retryableCollection(report.diagnostic) || Date.now()+1050>=deadline) break;
         await sleep(1000);
       }

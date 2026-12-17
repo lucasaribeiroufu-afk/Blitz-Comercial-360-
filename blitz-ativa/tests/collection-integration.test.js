@@ -45,3 +45,14 @@ test('remaining deadline is passed to actual request and no retry on exhausted b
  assert.ok(timeouts.every(n=>n>0&&n<=650));
  assert.equal(result.pages[0].attempts,1);
 });
+
+test('two transient DNS errors defer same host only and preserve other eligible hosts',async()=>{
+ const calls=[];
+ const result=await crawl({...input(['/one','/two']),sources:[base+'/one',base+'/two','https://other.example/three']},{delayMs:0,read:async(url)=>{
+  calls.push(url);
+  if(url.startsWith(base))throw Object.assign(Error('DNS failure'),{code:'EAI_AGAIN'});
+  return url.endsWith('robots.txt')?ok:{status:200,body:'<html>Public content</html>',headers:{}};
+ }});
+ assert.deepEqual(calls,[base+'/robots.txt',base+'/robots.txt','https://other.example/robots.txt','https://other.example/three']);
+ assert.equal(result.pages[1].deferred,true);assert.equal(result.pages[2].status,'collected');
+});

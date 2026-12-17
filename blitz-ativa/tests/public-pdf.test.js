@@ -46,3 +46,10 @@ test('non-reviewed PDF download is never enabled by crawler',async()=>{
  }});
  assert.deepEqual(calls,[undefined,undefined]);
 });
+
+test('PDF machine diagnostics distinguish missing binary, timeout, output limit and no text',()=>{
+ for(const [code,expected] of [['ENOENT','pdf_extractor_missing'],['ETIMEDOUT','pdf_extractor_timeout'],['ENOBUFS','pdf_output_limit']]){
+  assert.throws(()=>parsePublicPdf(buffer,url,{spawn:()=>({error:{code}})}),error=>error.code===expected);
+ }
+ assert.throws(()=>parsePublicPdf(buffer,url,{spawn:()=>({status:0,stdout:' '})}),error=>error.code==='pdf_no_text');
+});

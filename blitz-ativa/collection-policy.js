@@ -23,6 +23,7 @@ export function collectionDiagnostic(error) {
   if(/redirecionamento/.test(message))return 'redirect_restricted';
   if(/privado|reservado/i.test(message))return 'private_address';
   if(/Tipo de conteúdo fora do escopo/.test(message))return 'unsupported_content';
+  if(['pdf_extractor_missing','pdf_extractor_timeout','pdf_output_limit','pdf_extractor_error','pdf_no_text'].includes(code))return code;
   if(/^PDF /.test(message))return 'pdf_unreadable';
   if(/Documento excede/.test(message))return 'size_limit';
   if(/ENOTFOUND/.test(code+' '+message))return 'dns_not_found';
@@ -52,4 +53,13 @@ export function summarizeCollection(pages=[],plan={sources:[],origins:{}}) {
     if(['collected','blocked','failed'].includes(page.status))bucket[page.status]++;
   }
   return {planned,byOrigin,byDiagnostic,unattemptedInitial:plan.sources.filter(url=>!pages.some(p=>p.url===url)).length};
+}
+
+// Preserve query positions after a purely transient collection failure. Never retry an access refusal.
+export function collectionRetryPositions(primary, pageReports){
+ const existing=[...new Set(primary?.retryCursors||[])];
+ if(!pageReports.length||pageReports.some(p=>p.status!=='failed'||!retryableCollection(p.diagnostic)))return {retryCursors:existing,requeued:0};
+ const positions=(primary.reports||[]).filter(r=>Number.isInteger(r.position)&&r.position>=0&&r.position<primary.nextCursor&&r.accepted>0).map(r=>r.position);
+ const retryCursors=[...new Set([...existing,...positions])].filter(n=>Number.isInteger(n)&&n>=0&&n<primary.nextCursor);
+ return {retryCursors,requeued:retryCursors.length-existing.length};
 }

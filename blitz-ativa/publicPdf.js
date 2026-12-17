@@ -15,12 +15,17 @@ export function parsePublicPdf(buffer, url, {deadline=Infinity, spawn=spawnSync,
  const result=spawn('pdftotext',['-f','1','-l','12','-enc','UTF-8','-','-'],{
   input:buffer,timeout,maxBuffer:384000,encoding:'utf8',env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8'},windowsHide:true
  });
- if(result.error||result.status!==0||typeof result.stdout!=='string')throw Error('PDF extração indisponível ou falhou.');
+ if(result.error){
+  const code=result.error.code;
+  const diagnostic=code==='ENOENT'?'pdf_extractor_missing':code==='ETIMEDOUT'?'pdf_extractor_timeout':code==='ENOBUFS'?'pdf_output_limit':'pdf_extractor_error';
+  throw Object.assign(Error('PDF extração indisponível ou falhou.'),{code:diagnostic});
+ }
+ if(result.status!==0||typeof result.stdout!=='string')throw Object.assign(Error('PDF extração indisponível ou falhou.'),{code:'pdf_extractor_error'});
  const contentHash=createHash('sha256').update(buffer).digest('hex');
  const documents=result.stdout.split('\f').slice(0,12).map((body,index)=>({
   url,title:'Documento público',body:body.slice(0,24000).trim(),page:index+1,
   format:'pdf',contentHash,fetchedAt:new Date(now).toISOString()
  })).filter(doc=>doc.body);
- if(!documents.length)throw Error('PDF sem texto extraível.');
+ if(!documents.length)throw Object.assign(Error('PDF sem texto extraível.'),{code:'pdf_no_text'});
  return {documents,contentHash,records:[],links:[]};
 }
