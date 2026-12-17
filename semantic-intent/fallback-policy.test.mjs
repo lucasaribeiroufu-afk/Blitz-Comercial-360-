@@ -48,3 +48,15 @@ test('fallback refusal is reported independently without replacing primary cover
   assert.equal(result.blocked,false);
   assert.equal(result.hasMore,true);
 });
+
+test('single-host concentration can diversify before original collection, never after index refusal',()=>{
+ const p={...base,sources:Array.from({length:5},(_,i)=>'https://a.example/'+i)};
+ assert.equal(fallbackReason(p,opts),'primary_single_host_concentration');
+ assert.equal(fallbackReason({...p,reports:[{position:1,status:'blocked'}]},opts),null);
+ assert.equal(fallbackReason({...p,sources:[...p.sources,'https://b.example/']},opts),null);
+});
+test('fallback contributes an independent origin even when primary has reached capacity',()=>{
+ const primary={...base,sources:Array.from({length:20},(_,i)=>'https://a.example/'+i)};
+ const result=mergeFallback(primary,{sources:['https://b.example/new'],candidates:[],reports:[]},'primary_single_host_concentration');
+ assert.equal(result.sources[1],'https://b.example/new');assert.equal(result.sources.length,20);assert.equal(result.fallback.combinedHostMix.uniqueHosts,2);
+});

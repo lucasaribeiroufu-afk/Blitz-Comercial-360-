@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "id": "b2c-tinta-resume-d60a",
+  "product": "tinta impermeabilizante",
+  "alternatives": [],
+  "region": "Brasil",
+  "audience": "b2c",
+  "pncp": false,
+  "cursor": 16,
+  "retryCursors": [
+    3,
+    7,
+    8,
+    9,
+    1,
+    10,
+    11,
+    12,
+    4,
+    13,
+    14,
+    15,
+    5,
+    6,
+    0,
+    2
+  ],
+  "sources": [],
+  "institutionalHosts": [],
+  "planId": "7d68c51902b2f3e9a1dd4edf2e6f94d5105ac1ef370d0dd6789e33e744c12a0f"
+}
