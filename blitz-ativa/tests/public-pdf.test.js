@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePublicPdf,REVIEWED_PDF_SOURCES} from '../publicPdf.js';
+import {parsePublicPdf,REVIEWED_PDF_SOURCES,MAX_REVIEWED_PDF_BYTES} from '../publicPdf.js';
 import {noticeResearch} from '../noticeResearch.js';
 import {crawl} from '../crawler.js';
 const url=[...REVIEWED_PDF_SOURCES][0];
@@ -18,7 +18,7 @@ test('PDF extraction bounds pages, hashes and provenance without executing shell
 test('PDF rejects unreviewed URLs, incorrect magic, oversized content and deadline',()=>{
  assert.throws(()=>parsePublicPdf(buffer,'https://example.org/test.pdf',{spawn}),/autorizado/);
  assert.throws(()=>parsePublicPdf(Buffer.from('HTML'),url,{spawn}),/inválido/);
- assert.throws(()=>parsePublicPdf(Buffer.alloc(1500001),url,{spawn}),/limite/);
+ assert.throws(()=>parsePublicPdf(Buffer.alloc(MAX_REVIEWED_PDF_BYTES+1),url,{spawn}),/limite/);
  assert.throws(()=>parsePublicPdf(buffer,url,{spawn,deadline:0}),/janela/);
 });
 test('PDF rejects extractor failure and image-only documents',()=>{
