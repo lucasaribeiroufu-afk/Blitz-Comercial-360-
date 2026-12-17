@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createDiscoveryCache} from '../discoveryCache.js';
 import {discover} from '../discovery.js';
 import {config} from '../config.js';
-const fixture={results:[{url:'https://example.com/product',title:'Sulfato de alumínio líquido isento de ferro'}]};
+const fixture={results:[{url:'https://product-fixture.example-domain.com/product',title:'Sulfato de alumínio líquido isento de ferro'}]};
 test('cache expires and preserves source timestamp',()=>{
  let t=0;const c=createDiscoveryCache({ttlMs:100,now:()=>t});
  c.set('q',fixture,'original');assert.equal(c.get('q').retrievedAt,'original');

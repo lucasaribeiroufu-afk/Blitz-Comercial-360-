@@ -8,6 +8,7 @@ import {applicationQueries,applicationEvidence} from './applicationDiscovery.js'
 import {semanticCore} from './semanticCore.js';
 import {discoveryRelevant} from './relevance.js';
 import {spreadSourcesByHost,summarizeHostMix} from './collection-policy.js';
+import {referenceIssue,engineAudit} from './indexQuality.js';
 import {rawRead} from './http.js';
 import infrastructure from './infrastructure.json' with {type:'json'};
 
@@ -57,6 +58,10 @@ export function discoveryPlan(input) {
 // Channel-restricted queries must actually point to the named platform. Never unwrap redirects.
 const CHANNEL_DOMAINS={facebook_groups:['facebook.com'],facebook_public:['facebook.com'],instagram:['instagram.com'],youtube:['youtube.com','youtu.be'],tiktok:['tiktok.com'],mercado_livre:['mercadolivre.com.br'],shopee:['shopee.com.br'],reclame_aqui:['reclameaqui.com.br']};
 export function channelAllows(purpose,link){
+ if(['social','consumer_social'].includes(purpose)){
+  const u=new URL(link);const host=u.hostname.toLowerCase();
+  return ['facebook.com','instagram.com','youtube.com','youtu.be','tiktok.com'].some(domain=>host===domain||host.endsWith('.'+domain));
+ }
  const channel=purpose.replace(/^(channel|problem)_/,'');
  const domains=CHANNEL_DOMAINS[channel];
  if(!domains||! /^(channel|problem)_/.test(purpose))return true;
@@ -106,8 +111,10 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
       report.cacheHit=false;
       }
       const group = [];
+      const audit=engineAudit(data);
       report.examined = Math.min(20,data.results.length);
       for (const item of data.results.slice(0,20)) {
+        let outcome='rejected';
         try {
           // Upgrade only ordinary HTTP discovery references. The crawler still
           // requires public DNS, verified HTTPS and original-page evidence.
@@ -125,7 +132,9 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
             report.discardedIrrelevant = (report.discardedIrrelevant || 0)+1;continue;
           }
           if (/\.(pdf|zip|jpg|jpeg|png|mp4)$/i.test(new URL(link).pathname)) {report.discardedFormat=(report.discardedFormat||0)+1;continue;}
-          group.push(link);
+          const issue=referenceIssue(link);
+          if(issue){report.discardedOrigin=(report.discardedOrigin||0)+1;report.originIssues??={};report.originIssues[issue]=(report.originIssues[issue]||0)+1;continue;}
+          outcome='accepted';group.push(link);
           if (!candidates.has(link)) candidates.set(link,{url:link,title:String(item.title || '').slice(0,300),
             purpose:search.purpose,query:search.query,source:engine,retrievedAt:report.retrievedAt,status:'discovered'});
         } catch (error) {
@@ -143,8 +152,9 @@ export async function discover(input, {read = rawRead, deadline = Infinity,
             error?.code==='ERR_INVALID_URL' ? 'invalid_url' : 'other_processing_error';
           report.invalidReasons ??= {};
           report.invalidReasons[reason]=(report.invalidReasons[reason]||0)+1;
-        }
+        } finally {audit.record(item,outcome);}
       }
+      report.indexQuality={observed:audit.observed,accepted:audit.accepted,rejected:audit.rejected,failed:audit.failed};
       report.accepted = group.length;
       report.hostMix=summarizeHostMix([...new Set(group)]);
       groups.push({position,group});

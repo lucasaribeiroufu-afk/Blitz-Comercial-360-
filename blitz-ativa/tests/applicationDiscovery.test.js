@@ -23,6 +23,6 @@ test('original company page supplies application evidence without product mentio
 });
 test('application search snippets only discover sources, not buyers',async()=>{
  const cursor=discoveryPlan(input).findIndex(x=>x.purpose==='potential_consumer');
- const r=await discover(input,{cursor,maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://example.org/',title:'Estação de tratamento de água'},{url:'https://unrelated.example/',title:'Futebol'}]})})});
- assert.deepEqual(r.sources,['https://example.org/']);assert.equal(r.records,undefined);
+ const r=await discover(input,{cursor,maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://eta-fixture.example-domain.com/',title:'Estação de tratamento de água'},{url:'https://unrelated.example/',title:'Futebol'}]})})});
+ assert.deepEqual(r.sources,['https://eta-fixture.example-domain.com/']);assert.equal(r.records,undefined);
 });

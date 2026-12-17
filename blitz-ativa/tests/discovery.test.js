@@ -8,7 +8,7 @@ import {run} from '../runner.js';
 const input = config({query:'tinta impermeabilizante',location:'Brasil',audience:'both'});
 const now = Date.parse('2026-11-22T10:00:00Z');
 const author = {'@type':'Person',name:'Autor público'};
-const comment = text=>({'@type':'Comment',text,author,datePublished:'2026-11-21',url:'https://public.example/comment/1'});
+const comment = text=>({'@type':'Comment',text,author,datePublished:'2026-11-21',url:'https://public-fixture.example-domain.com/comment/1'});
 const html = object=>`<script type="application/ld+json">${JSON.stringify(object)}</script>`;
 
 test('discovery reserves the first two queries for both audiences in a combined local search',()=>{
@@ -24,11 +24,11 @@ test('discovery reserves the first two queries for both audiences in a combined 
 test('a product alone starts discovery and never qualifies search snippets',async()=>{
   assert.equal(input.discover,true);
   const result = await discover(input,{maxQueries:1,read:async()=>({status:200,body:JSON.stringify({results:[
-    {url:'https://public.example/post?utm_source=test',title:'Quero comprar tinta impermeabilizante'},
-    {url:'https://public.example/post',title:'Repeated'},
+    {url:'https://public-fixture.example-domain.com/post?utm_source=test',title:'Quero comprar tinta impermeabilizante'},
+    {url:'https://public-fixture.example-domain.com/post',title:'Repeated'},
     {url:'http://private.example',title:'Invalid'},
   ]})})});
-  assert.deepEqual(result.sources,['https://public.example/post']);
+  assert.deepEqual(result.sources,['https://public-fixture.example-domain.com/post']);
   assert.equal(result.records,undefined);
   assert.equal(result.candidates[0].status,'discovered');
 });
@@ -40,8 +40,8 @@ test('quota refusal stops discovery without rotating identities or endpoints',as
 });
 
 test('nested reply uses its parent product while preserving original evidence and date',()=>{
-  const parent={'@type':'SocialMediaPosting',text:'Vendemos tinta impermeabilizante.',url:'https://public.example/post',comment:[comment('Quero comprar esse produto!')]};
-  const result=extract(html(parent),'https://public.example/post',input,now);
+  const parent={'@type':'SocialMediaPosting',text:'Vendemos tinta impermeabilizante.',url:'https://public-fixture.example-domain.com/post',comment:[comment('Quero comprar esse produto!')]};
+  const result=extract(html(parent),'https://public-fixture.example-domain.com/post',input,now);
   const record=result.records[0];
   assert.equal(record.recordType,'purchase_mention');
   assert.equal(record.intent,'Quero comprar esse produto!');
@@ -57,23 +57,23 @@ test('ambiguous, unrelated, undated, cross-origin and negated replies cannot inh
     {datePublished:undefined},
   ]) {
     const parent={'@type':'SocialMediaPosting',text:input.query,comment:[{...comment('Quero comprar'),...changes}]};
-    assert.equal(extract(html(parent),'https://public.example/post',input,now).records.length,0);
+    assert.equal(extract(html(parent),'https://public-fixture.example-domain.com/post',input,now).records.length,0);
   }
   const parent={'@type':'SocialMediaPosting',text:'tinta impermeabilizante e tapete de borracha',comment:[comment('Quero comprar')]};
-  assert.equal(extract(html(parent),'https://public.example/post',{...input,alternatives:['tapete de borracha']},now).records.length,0);
+  assert.equal(extract(html(parent),'https://public-fixture.example-domain.com/post',{...input,alternatives:['tapete de borracha']},now).records.length,0);
   parent.url='https://other.example/post';parent.text=input.query;
-  assert.equal(extract(html(parent),'https://public.example/post',input,now).records.length,0);
+  assert.equal(extract(html(parent),'https://public-fixture.example-domain.com/post',input,now).records.length,0);
 });
 
 test('price question in a seller thread remains a price question',()=>{
   const parent={'@type':'SocialMediaPosting',text:input.query,comment:[comment('Quanto custa?')]};
-  assert.equal(extract(html(parent),'https://public.example/post',input,now).records[0].recordType,'price_question');
+  assert.equal(extract(html(parent),'https://public-fixture.example-domain.com/post',input,now).records[0].recordType,'price_question');
 });
 
 test('microdata comment has its own author and date with scoped parent context',()=>{
   const page=`<article itemscope itemtype="https://schema.org/SocialMediaPosting"><h1 itemprop="headline">Tinta impermeabilizante</h1>
     <div itemscope itemtype="https://schema.org/Comment"><span itemprop="author">Autor público</span><time itemprop="datePublished" datetime="2026-11-21"></time><p itemprop="text">Quero comprar!</p></div></article>`;
-  const record=extract(page,'https://public.example/post',input,now).records[0];
+  const record=extract(page,'https://public-fixture.example-domain.com/post',input,now).records[0];
   assert.equal(record.name,'Autor público');assert.equal(record.reviewRequired,true);
 });
 
@@ -115,10 +115,10 @@ test('authenticated SearXNG receives the session while the anonymous index never
 
 test('search-engine drift cannot queue unrelated sources even when the engine returns them',async()=>{
   const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[
-    {url:'https://sports.example/schedule',title:'Dallas football schedule',content:'Games and tickets'},
-    {url:'https://paint.example/impermeabilizantes',title:'Tintas impermeabilizantes',content:'Revestimentos'},
+    {url:'https://sports-fixture.example-domain.com/schedule',title:'Dallas football schedule',content:'Games and tickets'},
+    {url:'https://paint-fixture.example-domain.com/impermeabilizantes',title:'Tintas impermeabilizantes',content:'Revestimentos'},
   ]})})});
-  assert.deepEqual(result.sources,['https://paint.example/impermeabilizantes']);
+  assert.deepEqual(result.sources,['https://paint-fixture.example-domain.com/impermeabilizantes']);
   assert.equal(result.reports[0].discardedIrrelevant,1);
 });
 
@@ -186,8 +186,8 @@ test('invalid discovery diagnostics classify reasons without exposing URLs',asyn
 });
 
 test('ordinary HTTP discovery references upgrade to HTTPS without weakening authority checks',async()=>{
- const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'http://paint.example/impermeabilizantes',title:'Tinta impermeabilizante'},{url:'http://user:pass@paint.example/',title:'Tinta impermeabilizante'},{url:'http://paint.example:8080/',title:'Tinta impermeabilizante'}]})})});
- assert.deepEqual(result.sources,['https://paint.example/impermeabilizantes']);
+ const result=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'http://paint-fixture.example-domain.com/impermeabilizantes',title:'Tinta impermeabilizante'},{url:'http://user:pass@paint.example/',title:'Tinta impermeabilizante'},{url:'http://paint.example:8080/',title:'Tinta impermeabilizante'}]})})});
+ assert.deepEqual(result.sources,['https://paint-fixture.example-domain.com/impermeabilizantes']);
  assert.equal(result.reports[0].httpsUpgraded,1);
  assert.deepEqual(result.reports[0].invalidReasons,{embedded_credentials:1,unsupported_port:1});
 });
@@ -208,4 +208,15 @@ test('channel-specific search excludes unrelated domains and lookalike hosts wit
  assert.ok(position>=0);
  const result=await discover(local,{cursor:position,maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://unrelated.example/paint',title:'Tinta impermeabilizante'},{url:'https://shopee.com.br.evil.example/paint',title:'Tinta impermeabilizante'},{url:'https://shopee.com.br/paint',title:'Tinta impermeabilizante'}]})})});
  assert.deepEqual(result.sources,['https://shopee.com.br/paint']);assert.equal(result.reports[0].discardedChannel,2);
+});
+
+test('index quality rejects placeholders and intermediaries and reports only bounded engine labels',async()=>{
+ const r=await discover(input,{maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://example.com/tinta',title:'Tinta impermeabilizante',engine:'google'},{url:'https://www.google.com/url?q=public',title:'Tinta impermeabilizante',engines:['bing','untrusted-secret']},{url:'https://catalog-fixture.example-domain.com/tinta',title:'Tinta impermeabilizante',engine:'brave'}],unresponsive_engines:[['google','private details'],['untrusted-secret','timeout']]})})});
+ assert.equal(r.sources.length,1);assert.deepEqual(r.reports[0].originIssues,{reserved_domain:1,redirect_intermediary:1});
+ assert.deepEqual(r.reports[0].indexQuality,{observed:{google:1,bing:1,other:1,brave:1},accepted:{brave:1},rejected:{google:1,bing:1,other:1},failed:{google:1,other:1}});
+ assert.equal(JSON.stringify(r.reports[0].indexQuality).includes('untrusted-secret'),false);
+});
+test('combined social discovery rejects non-social domains without changing the query plan',async()=>{
+ const local={...input,audience:'b2c'};const position=discoveryPlan(local).findIndex(x=>x.purpose==='consumer_social');
+ const r=await discover(local,{cursor:position,maxQueries:1,searxUrl:'https://search.example/',read:async()=>({status:200,body:JSON.stringify({results:[{url:'https://catalog-fixture.example-domain.com/tinta',title:'Tinta impermeabilizante'},{url:'https://www.instagram.com/p/fixture/',title:'Tinta impermeabilizante'}]})})});assert.deepEqual(r.sources,['https://www.instagram.com/p/fixture/']);assert.equal(r.reports[0].discardedChannel,1);
 });
