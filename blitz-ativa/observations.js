@@ -12,7 +12,9 @@ export function observations(structured, $) {
       const reply = object.inReplyTo;
       const reference = typeof reply === 'string' ? indexed.get(reply) : indexed.get(reply?.['@id']) || reply;
       const context = reference || parent;
-      output.push({text:object.text || object.articleBody || object.reviewBody,author:object.author,
+      const authorRef=object.author;
+      const author=typeof authorRef==='string'?indexed.get(authorRef):indexed.get(authorRef?.['@id'])||authorRef;
+      output.push({text:object.text || object.articleBody || object.reviewBody,author,
         publishedAt:object.datePublished,url:object.url || object['@id'],
         context:context ? body(context) : '',contextUrl:context?.url || context?.['@id']});
     }
@@ -28,7 +30,7 @@ export function observations(structured, $) {
     const author = own('author');
     const parent = node.parents('[itemscope]').first();
     output.push({text:value('text') || value('reviewBody'),publishedAt:value('datePublished'),url:value('url'),
-      author:{'@type':/Organization/.test(author.attr('itemtype') || '') ? 'Organization' : 'Person',
+      author:{'@type':/\/Organization$/.test(author.attr('itemtype') || '') ? 'Organization' : /\/Person$/.test(author.attr('itemtype') || '') ? 'Person' : 'Thing',
         name:author.find('[itemprop="name"]').first().text().trim() || author.attr('content') || author.text().trim()},
       context:parent.children('[itemprop="headline"],[itemprop="name"],[itemprop="text"]').text().slice(0,12000),
       contextUrl:parent.children('[itemprop="url"]').attr('href')});

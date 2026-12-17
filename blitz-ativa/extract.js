@@ -90,10 +90,13 @@ export function extract(html, sourceUrl, options, now = Date.now()) {
     if (!Number.isFinite(published) || ageDays < 0 || (historical && !historicalQuestion)) {
       discarded.date++; continue;
     }
-    const corporate = isOrganization(observation.author);
-    const person = types(observation.author).includes('Person');
-    if ((!corporate && !person) || (audience === 'b2b' && !corporate) ||
-        (audience === 'b2c' && !person) || typeof observation.author.name !== 'string' ||
+    const declaredCorporate = isOrganization(observation.author);
+    const declaredPerson = types(observation.author).includes('Person');
+    const corporate = declaredCorporate && !declaredPerson;
+    const person = declaredPerson && !declaredCorporate;
+    const unknown = !corporate && !person;
+    if ((audience === 'b2b' && !corporate) ||
+        (audience === 'b2c' && corporate) || typeof observation.author?.name !== 'string' ||
         !observation.author.name.trim()) {discarded.author++; continue;}
     let publication;
     try {publication = canonicalUrl(observation.url || sourceUrl);} catch {discarded.url++; continue;}
@@ -110,10 +113,11 @@ export function extract(html, sourceUrl, options, now = Date.now()) {
       category:assessment.type, ...(historical ? {historical:true} : {}),
       prospectingBasis:assessment.relation === 'alternative' ? 'Sinal sobre alternativa informada. Compatibilidade comercial depende de revisão.' : 'Publicação sobre o produto pesquisado.',
       name:observation.author.name, profileUrl:publication, platform, intent:text,
-      entityType:corporate ? 'pj' : 'pf',
+      entityType:corporate ? 'pj' : person ? 'pf' : 'unknown',
+      entityTypeBasis:unknown?'unconfirmed':'declared_source_type',
       matchedProduct:assessment.matchedProduct, reportedPrice:assessment.reportedPrice, publishedAt:new Date(published).toISOString(),
       location:region.authorDeclared || '', verificationStatus:'source_observed',
-      classification:assessment.classification, reviewRequired:assessment.reviewRequired || false,
+      classification:assessment.classification, reviewRequired:unknown || assessment.reviewRequired || false,
       evidence:{intent:intentEvidence,...(assessment.reviewRequired ? {context:{...evidence(context),sourceUrl:contextUrl}} : {})}});
   }
   // Discover one-hop publications referenced by RSS/Atom and ordinary same-host HTML links.

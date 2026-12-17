@@ -5,6 +5,7 @@ import {summarizeProductivity} from '../blitz-ativa/sourceProductivity.js';
 import {createDiscoveryCache} from '../blitz-ativa/discoveryCache.js';
 import {collectYoutube} from '../blitz-ativa/youtube.js';
 import {run} from '../blitz-ativa/runner.js';
+import {consumerFunnel} from '../blitz-ativa/consumerFunnel.js';
 import {noticeResearch} from '../blitz-ativa/noticeResearch.js';
 import {institutionalReferences} from './institutional-references.mjs';
 import {fallbackReason,mergeFallback} from './fallback-policy.mjs';
@@ -67,7 +68,8 @@ const corporateResearchQueue=result.records.filter(x=>x.recordType==='potential_
  requiredChannels:['whatsapp','instagram','email'],reviewRequired:true
 }));
 const institutionalNoticeCandidates=noticeResearch(result.documents,input);
-report.sherlock={candidates:sherlockCandidates,researchQueue:[...institutionalNoticeCandidates,...corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary')],noticeCandidates:institutionalNoticeCandidates.length,informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
+report.consumerFunnel=consumerFunnel([...result.records,...youtube.records]);
+report.sherlock={consumerReview:{...report.consumerFunnel,transmitted:false,privateReviewRequired:true},candidates:sherlockCandidates,researchQueue:[...institutionalNoticeCandidates,...corporateResearchQueue.filter(x=>x.buyerRole!=='information_intermediary')],noticeCandidates:institutionalNoticeCandidates.length,informationSources:corporateResearchQueue.filter(x=>x.buyerRole==='information_intermediary').map(x=>({businessName:x.businessName,evidenceUrl:x.evidenceUrl,role:x.buyerRole,action:'identify_original_buyer',reviewRequired:true})),reviewRequired:true,transmitted:false};
 await writeFile(process.argv[3]||'bridge-report.json',JSON.stringify(report,null,2));
 console.log(JSON.stringify(report));
 if(report.state==='unavailable' && report.counts.records===0) process.exitCode=2;
