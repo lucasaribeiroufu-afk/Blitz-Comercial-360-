@@ -40,8 +40,18 @@ test('consumer contextual language is detected, not seller or expired purchase',
  assert.equal(contextualSignal('Me passa o valor?','Geladeira',input.query),null);
 });
 test('consumer metrics deduplicate, distinguish recency and exclude PII and non-buying events',()=>{
- const base={entityType:'pf',entityTypeBasis:'declared_source_type',verificationStatus:'source_observed',recordType:'purchase_mention',publishedAt:'2026-12-17T11:00:00Z',name:'Fixture',intent:'PRIVATE FIXTURE',profileUrl:url};
+ const base={entityType:'pf',entityTypeBasis:'declared_source_type',verificationStatus:'source_observed',recordType:'purchase_mention',publishedAt:'2026-12-17T11:00:00Z',publishedPrecision:'instant',name:'Fixture',intent:'PRIVATE FIXTURE',profileUrl:url};
  const output=consumerFunnel([{...base,key:'a'},{...base,key:'a'},{...base,key:'b',entityType:'unknown',publishedAt:'2026-12-12T11:00:00Z'},{...base,key:'c',recordType:'past_purchase'},{...base,key:'d',entityType:'pj'}],now);
- assert.deepEqual(output,{pfDeclared:2,pjDeclared:1,unknown:1,consumerReview:2,consumerFresh24h:1,consumerFresh7d:2,consumerCurrent30d:2,consumerHistoricalOrNonBuying:1,approved:0});
+ assert.deepEqual(output,{pfDeclared:2,pjDeclared:1,unknown:1,consumerReview:2,consumerFresh24h:1,consumerFresh7d:2,consumerCurrent30d:2,consumerTimeUncertain:0,consumerHistoricalOrNonBuying:1,approved:0});
  const serialized=JSON.stringify(output);assert.ok(!serialized.includes('PRIVATE'));assert.ok(!serialized.includes(url));assert.ok(!serialized.includes('Fixture'));
+});
+
+test('day-only date cannot be counted as a last-24-hours publication',()=>{
+ const post=comment({'@type':'Person',name:'Fixture'});post.datePublished='2026-12-17';
+ const row=extract(html(post),url,input,now).records[0];
+ assert.equal(row.publishedPrecision,'day');
+ const output=consumerFunnel([row],now);
+ assert.equal(output.consumerCurrent30d,1);
+ assert.equal(output.consumerTimeUncertain,1);
+ assert.equal(output.consumerFresh24h,0);
 });

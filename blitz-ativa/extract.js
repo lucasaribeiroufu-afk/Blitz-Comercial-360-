@@ -116,6 +116,7 @@ export function extract(html, sourceUrl, options, now = Date.now()) {
       entityType:corporate ? 'pj' : person ? 'pf' : 'unknown',
       entityTypeBasis:unknown?'unconfirmed':'declared_source_type',
       matchedProduct:assessment.matchedProduct, reportedPrice:assessment.reportedPrice, publishedAt:new Date(published).toISOString(),
+      publishedPrecision:/^\d{4}-\d\d-\d\d$/.test(observation.publishedAt)?'day':/T\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/i.test(observation.publishedAt)?'instant':'unknown',
       location:region.authorDeclared || '', verificationStatus:'source_observed',
       classification:assessment.classification, reviewRequired:unknown || assessment.reviewRequired || false,
       evidence:{intent:intentEvidence,...(assessment.reviewRequired ? {context:{...evidence(context),sourceUrl:contextUrl}} : {})}});
