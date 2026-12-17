@@ -3,10 +3,11 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
 import {rawRead, userAgent} from './http.js';
 import {extract} from './extract.js';
+import {collectionDiagnostic,retryableCollection} from './collection-policy.js';
 
 export async function crawl(options, {read = rawRead, delayMs = 1000, deadline = Infinity, onPage = () => {}} = {}) {
   const hosts = new Set(options.sources.map(url => new URL(url).hostname));
-  const robots = new Map(), lastRequest = new Map();
+  const robots = new Map(), lastRequest = new Map(), originRefusals = new Map();
   const visited = new Set(options.visitedSources || []), queued = new Set(options.sources);
   const queue = options.sources.map(url => ({url, depth:0}));
   const pages = [], documents = [], records = new Map();
@@ -15,15 +16,22 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const wait = Math.max(0, (lastRequest.get(host) || 0) + minimum - Date.now());
     if (Date.now()+wait+50 >= deadline) throw Error('janela_de_execucao_esgotada');
     await sleep(wait);
+    const remaining=deadline-Date.now();
+    if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
-    return read(url);
+    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25))});
   }
   async function policy(url) {
     const origin = new URL(url).origin;
+    if(originRefusals.has(origin))throw Error(originRefusals.get(origin));
     if (!robots.has(origin)) {
       const location = origin + '/robots.txt';
       const response = await pacedRead(location);
-      if (![200,404].includes(response.status)) throw Error(`robots_indisponivel HTTP ${response.status}`);
+      if (![200,404].includes(response.status)) {
+        const reason=`robots_indisponivel HTTP ${response.status}`;
+        if([401,403,429].includes(response.status))originRefusals.set(origin,reason);
+        throw Error(reason);
+      }
       robots.set(origin, robotsParser(location, response.body));
     }
     const rules = robots.get(origin);
@@ -44,7 +52,10 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
         url = canonicalUrl(new URL(response.headers.location, url).href);
         continue;
       }
-      if (response.status !== 200) throw Error(`HTTP ${response.status}`);
+      if (response.status !== 200) {
+        if(response.status===429)originRefusals.set(new URL(url).origin,'HTTP 429');
+        throw Error(`HTTP ${response.status}`);
+      }
       return {url, html:response.body};
     }
     throw Error('limite_de_redirecionamentos');
@@ -62,6 +73,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
         const result = extract(page.html, page.url, options);
         report.status = result.blocked ? 'blocked' : 'collected';
         report.reason = result.blocked || '';
+        report.diagnostic = result.blocked ? 'content_blocked' : 'none';
         report.discarded = result.discarded || {};
         report.contentHash = result.contentHash;
         if (result.document) documents.push(result.document);
@@ -77,9 +89,10 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
         break;
       } catch (error) {
         report.reason = error.message;
+        report.diagnostic = collectionDiagnostic(error);
         const blocked = /robots|crawl_delay|HTTP (401|403|429)|redirecionamento|privado|reservado/i.test(error.message);
         report.status = blocked ? 'blocked' : 'failed';
-        if (blocked || attempt === 1) break;
+        if (blocked || attempt === 1 || !retryableCollection(report.diagnostic) || Date.now()+1050>=deadline) break;
         await sleep(1000);
       }
     }
