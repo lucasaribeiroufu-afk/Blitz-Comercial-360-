@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "sulfato-resume-d60b",
+  "product": "sulfato de alumínio líquido isento de ferro",
+  "alternatives": [
+    "sulfato de alumínio líquido 25% de ativo",
+    "sulfato de alumínio líquido não férrico",
+    "sulfato de alumínio líquido sem ferro para tratamento de água",
+    "coagulante líquido sulfato de alumínio para piscinas ETA ETE"
+  ],
+  "region": "Brasil",
+  "audience": "both",
+  "pncp": true,
+  "cursor": 25,
+  "retryCursors": [
+    6,
+    8,
+    9,
+    11,
+    13,
+    15,
+    17,
+    19,
+    21,
+    4,
+    20,
+    23,
+    5,
+    22,
+    24
+  ],
+  "sources": [
+    "https://dosp.com.br/diario/sp/sao-jose-do-rio-pardo/2026-12-11/ed-1949-919970-678be2a3b2dd.pdf",
+    "https://pncp.gov.br/app/editais/19659196000159/2026/12",
+    "https://pncp.gov.br/app/editais/18196469000103/2026/37",
+    "https://www.saaelagoa.mg.gov.br/uploads/pca/2026.pdf"
+  ],
+  "planId": "5069344af556fcca4a0e86be332bb4318fa4244f231616c3717ae1617c307db5",
+  "institutionalHosts": [
+    "www.raizen.com.br",
+    "www.brf-global.com",
+    "wwwapp.copasa.com.br",
+    "parceiros.einstein.br",
+    "www.uberlandia.mg.gov.br"
+  ]
+}
