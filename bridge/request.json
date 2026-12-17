@@ -1,13 +1,17 @@
 {
   "version": 1,
-  "id": "b2c-tinta-impermeabilizante-d57-20261217",
+  "id": "b2c-tinta-impermeabilizante-d57b-20261217",
   "product": "tinta impermeabilizante",
   "alternatives": [],
   "region": "Brasil",
   "audience": "b2c",
   "pncp": false,
-  "cursor": 0,
-  "retryCursors": [],
+  "cursor": 4,
+  "retryCursors": [
+    1,
+    3
+  ],
   "sources": [],
-  "institutionalHosts": []
+  "institutionalHosts": [],
+  "planId": "7d68c51902b2f3e9a1dd4edf2e6f94d5105ac1ef370d0dd6789e33e744c12a0f"
 }
