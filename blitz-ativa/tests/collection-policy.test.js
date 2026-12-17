@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planSources,collectionDiagnostic,retryableCollection,summarizeCollection} from '../collection-policy.js';
+
+test('explicit sources retain priority while discovered and institutional originals alternate',()=>{
+ const p=planSources(['a','b'],['s1','s2'],['d1','d2','d3'],6);
+ assert.deepEqual(p.sources,['a','b','d1','s1','d2','s2']);
+ assert.equal(p.origins.d1,'discovered');
+});
+test('deduplication preserves first origin and does not consume capacity twice',()=>{
+ const p=planSources(['a'],['a','b'],['a','c','d'],4);
+ assert.deepEqual(p.sources,['a','c','b','d']);
+ assert.equal(p.origins.a,'explicit');
+});
+test('no discovery preserves seeds and source cap',()=>{
+ assert.deepEqual(planSources(['a','b'],['c','d'],[],3).sources,['a','b','c']);
+});
+test('diagnostics distinguish failures without exposing URLs or credentials',()=>{
+ for(const [error,expected] of [
+  [Object.assign(new Error('private raw URL'),{code:'ENOTFOUND'}),'dns_not_found'],
+  [Object.assign(new Error('certificate expired'),{code:'CERT_HAS_EXPIRED'}),'tls_error'],
+  [new Error('Tempo limite da fonte.'),'upstream_timeout'],
+  [new Error('robots_bloqueado'),'robots_denied'],
+  [new Error('robots_indisponivel HTTP 403'),'access_refused'],
+  [new Error('HTTP 404'),'http_error'],
+  [new Error('HTTP 503'),'http_transient'],
+  [new Error('Tipo de conteúdo fora do escopo.'),'unsupported_content'],
+  [new Error('janela_de_execucao_esgotada'),'budget_exhausted'],
+  [new Error('Endereço privado ou reservado bloqueado.'),'private_address'],
+ ])assert.equal(collectionDiagnostic(error),expected);
+});
+test('only transient conditions may be retried',()=>{
+ for(const reason of ['access_refused','robots_denied','tls_error','dns_not_found','unsupported_content','http_error','budget_exhausted'])assert.equal(retryableCollection(reason),false);
+ for(const reason of ['dns_transient','connection_error','http_transient','upstream_timeout'])assert.equal(retryableCollection(reason),true);
+});
+test('summary accounts for original sources and never exports their addresses',()=>{
+ const p=planSources(['https://a.test'],['https://b.test'],['https://c.test']);
+ const s=summarizeCollection([{url:'https://a.test',status:'blocked',diagnostic:'access_refused'},{url:'https://c.test',status:'collected'}],p);
+ assert.deepEqual(s.planned,{explicit:1,discovered:1,institutional:1});
+ assert.equal(s.unattemptedInitial,1);
+ assert.equal(s.byOrigin.discovered.collected,1);
+ assert.equal(s.byDiagnostic['blocked:access_refused'],1);
+ assert.equal(JSON.stringify(s).includes('https://'),false);
+});
