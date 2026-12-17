@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "id": "sulfato-public-pdf-20261217-09",
+  "id": "sulfato-public-pdf-bounded-20261217-10",
   "product": "sulfato de alumínio líquido isento de ferro",
   "alternatives": [
     "sulfato de alumínio líquido 25% de ativo",
@@ -11,16 +11,17 @@
   "region": "Brasil",
   "audience": "both",
   "pncp": true,
-  "cursor": 13,
+  "cursor": 16,
   "retryCursors": [
-    3,
     0,
     4,
     5,
     6,
     8,
     9,
-    11
+    11,
+    13,
+    15
   ],
   "sources": [
     "https://dosp.com.br/diario/sp/sao-jose-do-rio-pardo/2026-12-11/ed-1949-919970-678be2a3b2dd.pdf",
