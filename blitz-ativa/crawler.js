@@ -3,7 +3,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {canonicalUrl} from './config.js';
 import {rawRead, userAgent} from './http.js';
 import {extract} from './extract.js';
-import {parsePublicPdf,REVIEWED_PDF_SOURCES} from './publicPdf.js';
+import {parsePublicPdf,REVIEWED_PDF_SOURCES,MAX_REVIEWED_PDF_BYTES} from './publicPdf.js';
 import {collectionDiagnostic,retryableCollection} from './collection-policy.js';
 
 export async function crawl(options, {read = rawRead, delayMs = 1000, deadline = Infinity, onPage = () => {}} = {}) {
@@ -20,7 +20,7 @@ export async function crawl(options, {read = rawRead, delayMs = 1000, deadline =
     const remaining=deadline-Date.now();
     if(remaining<=50)throw Error('janela_de_execucao_esgotada');
     lastRequest.set(host, Date.now());
-    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true}:{})});
+    return read(url,{timeout:Math.max(1,Math.min(8000,remaining-25)),...(allowPdf?{allowPdf:true,maxBytes:MAX_REVIEWED_PDF_BYTES}:{})});
   }
   async function policy(url) {
     const origin = new URL(url).origin;
