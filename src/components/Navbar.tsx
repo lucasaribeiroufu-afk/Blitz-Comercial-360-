@@ -16,8 +16,8 @@ interface NavbarProps {
   user: User;
   contactCount: number;
   onOpenSettings: () => void;
-  viewMode?: 'prospecting' | 'database' | 'ativa' | 'audiences';
-  onNavigateView?: (mode: 'prospecting' | 'database' | 'ativa' | 'audiences') => void;
+  viewMode?: 'prospecting' | 'database' | 'ativa' | 'audiences' | 'quotes';
+  onNavigateView?: (mode: 'prospecting' | 'database' | 'ativa' | 'audiences' | 'quotes') => void;
 }
 
 export function Navbar({ 
@@ -114,6 +114,7 @@ export function Navbar({
 
           <button type="button" onClick={() => onNavigateView?.('audiences')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${viewMode === 'audiences' ? 'bg-teal-500 text-zinc-950' : 'bg-zinc-900 text-teal-300'}`}>Públicos de concorrentes</button>
 
+          <button type="button" onClick={() => onNavigateView?.('quotes')} className={`rounded-lg px-3 py-2 text-xs font-semibold ${viewMode === 'quotes' ? 'bg-teal-500 text-zinc-950' : 'bg-zinc-900 text-teal-300'}`}>Orçamentos</button>
           {/* API Settings Button */}
           <button
             id="btn-settings-api"

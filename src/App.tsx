@@ -36,6 +36,7 @@ import { Navbar } from './components/Navbar';
 import { ExtractionHero } from './components/ExtractionHero';
 import {CompetitorAudiencePage} from './components/CompetitorAudiencePage';
 import { AtivaPage } from './components/AtivaPage';
+import { QuoteIntakePage } from './components/QuoteIntakePage';
 import { ContactTableView } from './components/ContactTableView';
 import { EditContactModal } from './components/EditContactModal';
 import { ApiConfigModal } from './components/ApiConfigModal';
@@ -51,8 +52,8 @@ export default function App() {
   const [firestoreError, setFirestoreError] = useState<string | null>(null);
 
   // View routing: 'prospecting' (clean prospecting canvas) vs 'database' (full Firestore database page)
-  const [viewMode, setViewMode] = useState<'prospecting' | 'database' | 'ativa' | 'audiences'>(() => {
-    return window.location.hash === '#publicos-concorrentes' ? 'audiences' : window.location.hash === '#blitz-ativa' ? 'ativa' : window.location.hash === '#banco-firestore' ? 'database' : 'prospecting';
+  const [viewMode, setViewMode] = useState<'prospecting' | 'database' | 'ativa' | 'audiences' | 'quotes'>(() => {
+    return window.location.hash === '#orcamentos' ? 'quotes' : window.location.hash === '#publicos-concorrentes' ? 'audiences' : window.location.hash === '#blitz-ativa' ? 'ativa' : window.location.hash === '#banco-firestore' ? 'database' : 'prospecting';
   });
 
   // Clear screen trigger for extraction hero
@@ -119,7 +120,9 @@ export default function App() {
   // Hash synchronization for smooth navigation and tab opening
   useEffect(() => {
     const handleHashChange = () => {
-      if (window.location.hash === '#publicos-concorrentes') {
+      if (window.location.hash === '#orcamentos') {
+        setViewMode('quotes');
+      } else if (window.location.hash === '#publicos-concorrentes') {
         setViewMode('audiences');
       } else if (window.location.hash === '#blitz-ativa') {
         setViewMode('ativa');
@@ -133,9 +136,11 @@ export default function App() {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  const navigateToView = (mode: 'prospecting' | 'database' | 'ativa' | 'audiences') => {
+  const navigateToView = (mode: 'prospecting' | 'database' | 'ativa' | 'audiences' | 'quotes') => {
     setViewMode(mode);
-    if (mode === 'audiences') {
+    if (mode === 'quotes') {
+      window.location.hash = '#orcamentos';
+    } else if (mode === 'audiences') {
       window.location.hash = '#publicos-concorrentes';
     } else if (mode === 'ativa') {
       window.location.hash = '#blitz-ativa';
@@ -282,7 +287,7 @@ export default function App() {
         )}
 
         {/* View Routing */}
-        {viewMode === 'audiences' ? <CompetitorAudiencePage userId={currentUser.uid}/> : viewMode === 'ativa' ? <AtivaPage /> : viewMode === 'database' ? (
+        {viewMode === 'quotes' ? <QuoteIntakePage contacts={contacts} /> : viewMode === 'audiences' ? <CompetitorAudiencePage userId={currentUser.uid}/> : viewMode === 'ativa' ? <AtivaPage /> : viewMode === 'database' ? (
           <FirestoreDatabasePage
             contacts={contacts}
             onBackToProspecting={() => navigateToView('prospecting')}
