@@ -6,6 +6,14 @@ on:
     paths:
       - 'blitz-ativa/**'
       - 'src/server/**'
+      - 'src/components/**'
+      - 'src/App.tsx'
+      - 'server.ts'
+      - 'public/orcamento.html'
+      - 'public/quote-form.js'
+      - 'api/quote-requests.js'
+      - 'tests/**'
+      - 'vercel.json'
       - 'semantic-intent/**'
       - '.github/workflows/blitz-ativa.yml'
   pull_request:
