@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomBytes } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { getServerFirestore, radarKey } from './radarStore.js';
 import { configureQuotePush, notifyQuoteOwner } from './quotePush.js';
 import { requireUser } from './serverAuth.js';
 import { makeHandler, SearchError } from './verifiedSearch.js';
 
-const buyerTypes = new Set(['Pessoa física', 'Produtor rural', 'Construtora', 'Responsável por galpão', 'Outra empresa']);
+const buyerTypes = new Set(['Pessoa física', 'Pessoa jurídica', 'Produtor rural', 'Construtora', 'Responsável por galpão', 'Outra empresa']);
 const offerId = /^[a-f0-9-]{36}$/;
 const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const invalid = message => { throw new SearchError(message, 422); };
@@ -42,11 +42,24 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
   return async (req, res) => makeHandler(async body => {
     const { action, id } = body;
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
-    const merchantAction = pushAction || ['list', 'save', 'disable'].includes(action);
+    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence'].includes(action);
     const owner = merchantAction ? await authenticate(req) : null;
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
     if (pushAction) return configureQuotePush(db, owner, body);
+    if (action === 'evidence') {
+      if (body.reviewed !== true || typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione explicitamente um pedido para revisão.');
+      const snapshot = await db.collection('users').doc(owner).collection('contacts').doc(body.contactId).get();
+      const e = snapshot.data()?.quoteEvidence;
+      if (!e || e.version !== 1 || e.source !== 'first_party_quote') throw new SearchError('Evidência de orçamento indisponível.', 404);
+      // Strict projection: no contact, precise address, owner, offer ID or original CRM notes.
+      return { receipt: {
+        version: 1, source: 'first_party_quote', sourceKey: e.sourceKey,
+        product: e.product, quantity: e.quantity, requestedAt: e.requestedAt,
+        entityType: e.entityType, entityTypeBasis: e.entityTypeBasis,
+        category: 'quote_request', contactAuthorized: false, reviewed: true
+      } };
+    }
     const offers = db.collection('_blitzQuoteOffers');
     const offerRef = id && offerId.test(id) ? offers.doc(id) : null;
     if (action === 'list') {
@@ -105,6 +118,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
       const used = usage.data()?.day === day ? usage.data().count : 0;
       if (used >= 60) throw new SearchError('Limite diário desta oferta atingido. Tente novamente amanhã.', 429);
       tx.set(counter, { day, count: used + 1 });
+      const entityType = body.buyerType === 'Pessoa física' ? 'pf' : body.buyerType === 'Pessoa jurídica' ? 'pj' : 'unknown';
       tx.set(contact, {
         name, location: `${city} · CEP ${cep}`,
         phone: channel === 'email' ? '' : address,
@@ -112,6 +126,8 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         ...(channel === 'whatsapp' ? { whatsapp: address } : {}),
         profileUrl: '', platform: 'website', status: 'new', category: 'Pedido de orçamento',
         matchedProduct: offer.product,
+        ...(entityType !== 'unknown' ? { entityType } : {}),
+        quoteEvidence: {version:1,source:'first_party_quote',sourceKey:randomBytes(32).toString('hex'),product:offer.product,quantity,requestedAt:new Date(now).toISOString(),entityType,entityTypeBasis:entityType==='unknown'?'unconfirmed':'self_declared'},
         ...(buyerTypes.has(body.buyerType) ? { role: body.buyerType } : {}),
         notes: `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Autorizou retorno por ${channel === 'email' ? 'e-mail' : channel === 'phone' ? 'telefone' : 'WhatsApp'} exclusivamente sobre este pedido.`,
         createdAt: now, updatedAt: now,

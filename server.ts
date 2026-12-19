@@ -2,6 +2,7 @@ import {protectedHandler} from './src/server/serverAuth.js';
 import express from 'express';
 import { mutateCrm } from './src/server/crm.js';
 import ativaHandler from './api/ativa.js';
+import quoteHandler from './api/quote-requests.js';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
@@ -17,6 +18,7 @@ async function startServer() {
   app.use(express.json({limit: '32kb'}));
   app.post('/api/crm', protectedHandler(mutateCrm));
   app.all('/api/ativa', ativaHandler);
+  app.all('/api/quote-requests', quoteHandler);
   app.get('/api/health', (_req,res) => res.json({status:'ok',mode:'evidence-only'}));
   app.post(['/api/deep-search','/api/ai/deep-search'], protectedHandler(searchBusinesses));
   app.post(['/api/b2c-search','/api/b2c-multifactor-search'], protectedHandler(startBuyerRadar));
