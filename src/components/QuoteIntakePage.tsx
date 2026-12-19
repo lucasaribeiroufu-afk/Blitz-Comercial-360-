@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { apiHeaders } from '../services/apiAuth';
 import type { Contact } from '../types';
 type Offer={id:string;product:string;seller:string;stock:number;prefixes:string[];active:boolean};
@@ -13,7 +13,7 @@ export function QuoteIntakePage({contacts}:{contacts:Contact[]}){
  const [product,setProduct]=useState(''),[seller,setSeller]=useState(''),[stock,setStock]=useState(''),[prefixes,setPrefixes]=useState('');
  const refresh=async()=>{try{const d=await call({action:'list'});setOffers(d.offers||[]);}catch(e){setMessage(e instanceof Error?e.message:'Falha ao listar ofertas.');}};
  useEffect(()=>{void refresh()},[]);
- async function save(event:React.FormEvent){event.preventDefault();setBusy(true);setMessage('');try{await call({action:'save',product,seller,stock:Number(stock),prefixes});setMessage('Oferta criada. Compartilhe o link com compradores interessados.');setProduct('');setStock('');await refresh();}catch(e){setMessage(e instanceof Error?e.message:'Falha ao criar oferta.');}finally{setBusy(false);}}
+ async function save(event:FormEvent){event.preventDefault();setBusy(true);setMessage('');try{await call({action:'save',product,seller,stock:Number(stock),prefixes});setMessage('Oferta criada. Compartilhe o link com compradores interessados.');setProduct('');setStock('');await refresh();}catch(e){setMessage(e instanceof Error?e.message:'Falha ao criar oferta.');}finally{setBusy(false);}}
  async function disable(id:string){setBusy(true);try{await call({action:'disable',id});setMessage('Oferta desativada.');await refresh();}catch(e){setMessage(e instanceof Error?e.message:'Falha ao desativar oferta.');}finally{setBusy(false);}}
  async function download(id:string){setBusy(true);try{const {receipt}=await call({action:'evidence',contactId:id,reviewed:true});const url=URL.createObjectURL(new Blob([JSON.stringify([receipt],null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='blitz-orcamento-revisao.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage('Recibo privado exportado sem nome, contato ou endereço.');}catch(e){setMessage(e instanceof Error?e.message:'Falha ao exportar.');}finally{setBusy(false);}}
  const quotes=contacts.filter(x=>x.id?.startsWith('quote-'));
