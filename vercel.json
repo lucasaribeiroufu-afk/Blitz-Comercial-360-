@@ -8,6 +8,10 @@
   },
   "rewrites": [
     {
+      "source": "/api/b2c-search",
+      "destination": "/api/b2c-multifactor-search"
+    },
+    {
       "source": "/((?!api/|orcamento\\.html$|quote-form\\.js$).*)",
       "destination": "/index.html"
     }
