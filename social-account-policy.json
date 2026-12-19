@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "instagram": {
+    "username": "consultoriaagrovet",
+    "accountId": null,
+    "status": "pending_verified_authorization",
+    "exclusive": true
+  },
+  "scope": "authenticated project inbound accounts only; public market research remains separate"
+}
