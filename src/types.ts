@@ -19,6 +19,7 @@ export interface QuoteIntent {
 }
 export interface Contact extends Provenance {
   quoteIntent?: QuoteIntent;
+  quoteReturnRevokedAt?: string;
   id?: string;
   name: string;
   cnpj?: string;

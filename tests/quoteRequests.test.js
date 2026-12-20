@@ -98,6 +98,24 @@ test('public quotes qualify against private offers and write once to the owner�
   assert.equal((await call({...quote,quantity:6,buyerType:'Pessoa jurídica'})).status,200);
   const pj=[...records.entries()].find(([path,record])=>path.startsWith('users/')&&record.quoteEvidence?.quantity===6);
   assert.equal(pj[1].quoteEvidence.entityType,'pj');
+  const statusRequest={action:'contact-status',contactId,channel:'email'};
+  assert.equal((await call(statusRequest)).status,401);
+  assert.equal((await call(statusRequest,'other')).status,404);
+  assert.equal((await call(statusRequest,'seller')).data.state,'review_eligible');
+  assert.equal((await call({...statusRequest,channel:'whatsapp'},'seller')).data.state,'channel_mismatch');
+  const revoke={action:'contact-revoke',contactId,confirmed:true};
+  assert.equal((await call({...revoke,confirmed:false},'seller')).status,422);
+  assert.equal((await call(revoke,'other')).status,404);
+  assert.equal((await call(revoke,'seller')).data.suppressionRecorded,true);
+  assert.equal((await call(revoke,'seller')).data.state,'revoked');
+  assert.equal((await call(statusRequest,'seller')).data.state,'revoked');
+  assert.equal((await call({...statusRequest,contactId:pj[0].split('/').at(-1)},'seller')).data.state,'suppressed');
+  assert.equal((await call({...quote,quantity:7})).status,200);
+  const blocked=[...records.entries()].find(([path,record])=>path.startsWith('users/')&&record.quoteEvidence?.quantity===7);
+  assert.ok(blocked[1].quoteReturnRevokedAt);
+  assert.equal((await call({action:'evidence',contactId,reviewed:true},'seller')).data.receipt.contactAuthorized,false);
+  assert.deepEqual((await call({action:'evidence',contactId,reviewed:true},'seller')).data.receipt,receipt);
+
   assert.equal((await call({ action: 'disable', id }, 'seller')).status, 200);
   assert.equal((await call(quote)).status, 404);
   assert.equal((await call({action:'intent-match',id,query:'tinta térmica'},'seller')).data.status,'unavailable');

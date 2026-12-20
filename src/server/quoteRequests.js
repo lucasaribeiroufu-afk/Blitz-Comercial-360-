@@ -1,3 +1,4 @@
+import { bindQuoteReturn, reviewQuoteReturn, validQuoteBinding, reviewedQuoteReceipt } from './quoteContactGuard.js';
 import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
@@ -45,23 +46,35 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
   return async (req, res) => makeHandler(async body => {
     const { action, id } = body;
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
-    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match'].includes(action);
+    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match', 'contact-status', 'contact-revoke'].includes(action);
     const owner = merchantAction ? await authenticate(req) : null;
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
     if (pushAction) return configureQuotePush(db, owner, body);
+    if (action === 'contact-status' || action === 'contact-revoke') {
+      if (typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione um pedido de orçamento.');
+      if (action === 'contact-revoke' && body.confirmed !== true) invalid('Confirme a revogação solicitada.');
+      const ref = db.collection('users').doc(owner).collection('contacts').doc(body.contactId);
+      return db.runTransaction(async tx => {
+        const record = (await tx.get(ref)).data();
+        if (record?.quoteEvidence?.source !== 'first_party_quote' || record.quoteEvidence.version !== 1) throw new SearchError('Pedido não encontrado.',404);
+        const binding = record.quoteReturnBinding;
+        const suppression = validQuoteBinding(binding) ? db.collection('_blitzQuoteSuppression').doc(binding.addressKey) : null;
+        const prior = suppression ? (await tx.get(suppression)).data() : null;
+        if (action === 'contact-status') return reviewQuoteReturn(record,{owner,channel:body.channel,suppressed:!!prior});
+        const revokedAt = record.quoteReturnRevokedAt || new Date().toISOString();
+        if (!record.quoteReturnRevokedAt) tx.update(ref,{quoteReturnRevokedAt:revokedAt});
+        if (suppression && !prior) tx.set(suppression,{version:1,revokedAt});
+        return {state:'revoked',suppressionRecorded:!!suppression,externalExecution:false,contactAuthorized:false};
+      });
+    }
     if (action === 'evidence') {
       if (body.reviewed !== true || typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione explicitamente um pedido para revisão.');
       const snapshot = await db.collection('users').doc(owner).collection('contacts').doc(body.contactId).get();
       const e = snapshot.data()?.quoteEvidence;
       if (!e || e.version !== 1 || e.source !== 'first_party_quote') throw new SearchError('Evidência de orçamento indisponível.', 404);
       // Strict projection: no contact, precise address, owner, offer ID or original CRM notes.
-      return { receipt: {
-        version: 1, source: 'first_party_quote', sourceKey: e.sourceKey,
-        product: e.product, quantity: e.quantity, requestedAt: e.requestedAt,
-        entityType: e.entityType, entityTypeBasis: e.entityTypeBasis,
-        category: 'quote_request', contactAuthorized: false, reviewed: true
-      } };
+      return {receipt: reviewedQuoteReceipt(e)};
     }
     const offers = db.collection('_blitzQuoteOffers');
     const offerRef = id && offerId.test(id) ? offers.doc(id) : null;
@@ -141,7 +154,9 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
       const { name, city, cep, quantity, channel, address, horizon } = quote;
       const key = radarKey([id, day, address, cep, quantity]);
       const contact = db.collection('users').doc(offer.owner).collection('contacts').doc('quote-' + key);
-      const [existing, usage] = await Promise.all([tx.get(contact), tx.get(counter)]);
+      const binding=bindQuoteReturn(offer.owner,channel,address,new Date(now).toISOString());
+      const suppression=db.collection('_blitzQuoteSuppression').doc(binding.addressKey);
+      const [existing, usage, blocked] = await Promise.all([tx.get(contact), tx.get(counter),tx.get(suppression)]);
       if (existing.exists) return;
       const used = usage.data()?.day === day ? usage.data().count : 0;
       if (used >= 60) throw new SearchError('Limite diário desta oferta atingido. Tente novamente amanhã.', 429);
@@ -155,10 +170,12 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         profileUrl: '', platform: 'website', status: 'new', category: 'Pedido de orçamento',
         matchedProduct: offer.product,
         quoteIntent: quoteIntent({ horizon, channel, requestedAt: new Date(now).toISOString() }),
+        quoteReturnBinding: binding,
+        ...(blocked.exists ? {quoteReturnRevokedAt: new Date(now).toISOString()} : {}),
         ...(entityType !== 'unknown' ? { entityType } : {}),
         quoteEvidence: {version:1,source:'first_party_quote',sourceKey:randomBytes(32).toString('hex'),product:offer.product,quantity,requestedAt:new Date(now).toISOString(),entityType,entityTypeBasis:entityType==='unknown'?'unconfirmed':'self_declared'},
         ...(buyerTypes.has(body.buyerType) ? { role: body.buyerType } : {}),
-        notes: `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Autorizou retorno por ${channel === 'email' ? 'e-mail' : channel === 'phone' ? 'telefone' : 'WhatsApp'} exclusivamente sobre este pedido.`,
+        notes: blocked.exists ? `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Retorno suprimido por revogação anterior.` : `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Autorizou retorno por ${channel === 'email' ? 'e-mail' : channel === 'phone' ? 'telefone' : 'WhatsApp'} exclusivamente sobre este pedido.`,
         createdAt: now, updatedAt: now,
       });
       return offer.owner;
