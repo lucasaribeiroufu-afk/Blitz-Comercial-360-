@@ -12,8 +12,8 @@ test('public quotes qualify against private offers and write once to the ownerâ€
       collection: child => collection(path + '/' + id + '/' + child),
       get: async () => snapshot(path + '/' + id),
     }),
-    where: (field, op, value) => ({ limit: () => {
-      const docs=[...records.entries()].filter(([key,data])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1&&data[field]===value).map(([key,data])=>({id:key.split('/').at(-1),data:()=>data}));
+    where: (field, op, value) => ({ limit: (limit) => {
+      const docs=[...records.entries()].filter(([key,data])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1&&field.split('.').reduce((v,k)=>v?.[k],data)===value).slice(0,limit).map(([key,data])=>({id:key.split('/').at(-1),data:()=>data}));
       return {size:docs.length,get:async()=>({docs})};
     } }),
   });
@@ -85,6 +85,20 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal(leads[0][1].quoteIntent.contactPermission.scope, 'this_quote_only');
   assert.equal(leads[0][1].quoteIntent.purchaseConfirmed, false);
   const contactId=leads[0][0].split('/').at(-1);
+  assert.equal((await call({action:'metrics'})).status,401);
+  assert.equal((await call({action:'metrics'},'other')).data.metrics.scanned,0);
+  const metrics=(await call({action:'metrics'},'seller')).data.metrics;
+  assert.equal(metrics.recent30d,1);assert.equal(metrics.entityTypes.pf,1);assert.equal(metrics.historicalPriority.high,1);
+  assert.ok(!JSON.stringify(metrics).includes(quote.contact));assert.ok(!JSON.stringify(metrics).includes(contactId));
+  const batch={action:'evidence-batch',contactIds:[contactId],reviewed:true};
+  assert.equal((await call(batch)).status,401);
+  assert.equal((await call(batch,'other')).status,404);
+  assert.equal((await call({...batch,reviewed:false},'seller')).status,422);
+  assert.equal((await call({...batch,contactIds:[contactId,contactId]},'seller')).status,422);
+  assert.equal((await call({...batch,contactIds:[contactId,'quote-'+'0'.repeat(64)]},'seller')).status,404);
+  const exported=(await call(batch,'seller')).data.receipts;
+  assert.equal(exported.length,1);assert.equal(exported[0].contactAuthorized,false);
+  assert.ok(!JSON.stringify(exported).includes(quote.contact));
   assert.equal((await call({action:'evidence',contactId,reviewed:true})).status,401);
   assert.equal((await call({action:'evidence',contactId,reviewed:true},'other')).status,404);
   assert.equal((await call({action:'evidence',contactId,reviewed:false},'seller')).status,422);
@@ -153,3 +167,4 @@ test('Google Ads isolated webhook rejects production and never touches storage',
   assert.equal((await call({...payload,google_key:'bad'})).status,422);
   assert.equal((await call({...payload,form_id:999})).status,422);
 });
+

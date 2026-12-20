@@ -52,7 +52,7 @@ export async function mutateCrm(body, { userId, db = getServerFirestore() } = {}
         let snapshot = await transaction.get(ref);
         if (!snapshot.exists && record.profileUrl && !['purchase_mention', 'marketplace_question'].includes(record.recordType)) {
           const legacy = await transaction.get(contacts.where('profileUrl', '==', record.profileUrl).limit(1));
-          if (!legacy.empty) snapshot = legacy.docs[0];
+          if (!legacy.empty && !legacy.docs[0].ref.id.startsWith('quote-')) snapshot = legacy.docs[0];
         }
         return { record, ref: snapshot.exists ? snapshot.ref : ref, old: snapshot.exists ? snapshot.data() : null };
       }));
@@ -71,8 +71,10 @@ export async function mutateCrm(body, { userId, db = getServerFirestore() } = {}
     return {ids};
   }
   if (body.action === 'updateContact') {
+    const id=documentId(body.id);
+    if(id.startsWith('quote-'))throw new SearchError('Pedidos de orçamento devem ser revisados na área específica.',409);
     const data = contactData(body.data);
-    await contacts.doc(documentId(body.id)).update({...data, updatedAt: FieldValue.serverTimestamp()});
+    await contacts.doc(id).update({...data, updatedAt: FieldValue.serverTimestamp()});
     return {ok: true};
   }
   if (body.action === 'deleteContacts') {
@@ -98,3 +100,4 @@ export async function mutateCrm(body, { userId, db = getServerFirestore() } = {}
   }
   throw new SearchError('Operação de cadastro inválida.', 400);
 }
+

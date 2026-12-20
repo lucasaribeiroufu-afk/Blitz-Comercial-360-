@@ -77,3 +77,15 @@ test('identity keeps separate plants and authors while discarding tracking param
   const mention = {...contact,recordType:'purchase_mention',authorProfileUrl:'https://social.test/one'};
   assert.notEqual(contactIdentity(mention),contactIdentity({...mention,authorProfileUrl:'https://social.test/two'}));
 });
+
+
+test('generic CRM cannot edit or merge first-party quote records', async () => {
+  const db=database();
+  const id='quote-'+'a'.repeat(64),path='users/owner/contacts/'+id;
+  const original={...contact,quoteEvidence:{source:'first_party_quote',version:1},phone:'original'};
+  db.records.set(path,original);
+  await assert.rejects(mutateCrm({action:'updateContact',id,data:{phone:'changed'}},{userId:'owner',db}),error=>error.status===409);
+  const saved=await mutateCrm({action:'saveContacts',contacts:[{...contact,phone:'changed'}]},{userId:'owner',db});
+  assert.notEqual(saved.ids[0],id);
+  assert.deepEqual(db.records.get(path),original);
+});
