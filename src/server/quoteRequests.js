@@ -1,6 +1,7 @@
 import { bindQuoteReturn, reviewQuoteReturn, validQuoteBinding, reviewedQuoteReceipt } from './quoteContactGuard.js';
 import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
 import { METRICS_LIMIT, summarizeQuoteRecords, buildReviewedQuoteBatch } from './quoteMetrics.js';
+import { transferConfig, transferReviewedQuotes } from './quoteTransfer.js';
 import { inspectGoogleLeadTest } from './googleLeadTestIntake.js';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
@@ -48,7 +49,7 @@ export function normalizeQuote(body, offer) {
   return { name, city, cep, quantity, channel, address, horizon };
 }
 
-export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig } = {}) {
+export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig, getTransferConfig = transferConfig, sendTransfer = transferReviewedQuotes } = {}) {
   return async (req, res) => makeHandler(async body => {
     if (req.query?.mode === 'google-lead-test') {
       try { return inspectGoogleLeadTest(body,getGoogleTestConfig()); }
@@ -59,7 +60,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     }
     const { action, id } = body;
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
-    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match', 'contact-status', 'contact-revoke', 'metrics', 'evidence-batch'].includes(action);
+    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match', 'contact-status', 'contact-revoke', 'metrics', 'evidence-batch', 'evidence-transfer'].includes(action);
     const owner = merchantAction ? await authenticate(req) : null;
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
@@ -106,13 +107,18 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         .where('quoteEvidence.source','==','first_party_quote').limit(METRICS_LIMIT+1).get();
       return {metrics:summarizeQuoteRecords(snapshot.docs.slice(0,METRICS_LIMIT).map(doc=>doc.data()),{truncated:snapshot.docs.length>METRICS_LIMIT})};
     }
-    if(action==='evidence-batch'){
+    if(action==='evidence-batch'||action==='evidence-transfer'){
       const ids=body.contactIds;
       if(body.reviewed!==true||!Array.isArray(ids)||ids.length<1||ids.length>100||ids.some(id=>typeof id!=='string'||!/^quote-[a-f0-9]{64}$/.test(id))||new Set(ids).size!==ids.length)invalid('Selecione de 1 a 100 pedidos distintos e confirme a revisão.');
       const collection=db.collection('users').doc(owner).collection('contacts');
       const snapshots=await Promise.all(ids.map(id=>collection.doc(id).get()));
-      try{return {receipts:buildReviewedQuoteBatch(snapshots.map(snapshot=>snapshot.data()))};}
+      let receipts;
+      try{receipts=buildReviewedQuoteBatch(snapshots.map(snapshot=>snapshot.data()));}
       catch{throw new SearchError('Lote indisponível: pedido inválido, vencido ou não pertencente à conta.',404);}
+      if(action==='evidence-batch')return {receipts};
+      let config;
+      try{config=getTransferConfig(owner);}catch{throw new SearchError('Transferência privada ainda não configurada para esta conta.',503);}
+      try{return await sendTransfer(receipts,config);}catch{throw new SearchError('Recebimento não confirmado. É seguro repetir o lote revisado.',502);}
     }
     if (action === 'evidence') {
       if (body.reviewed !== true || typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione explicitamente um pedido para revisão.');
@@ -235,5 +241,6 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     return { ok: true, ...(recipient ? {revocationCode:recipient.revocationCode} : {}) };
   })(req, res);
 }
+
 
 

@@ -27,7 +27,10 @@ test('public quotes qualify against private offers and write once to the ownerâ€
     }),
   };
   const recipients = [];
+  const transferred=[];
   const handler = createQuoteHandler({
+    getTransferConfig:owner=>{if(owner!=='seller')throw Error('unconfigured');return {test:true};},
+    sendTransfer:async (rows,config)=>{transferred.push(rows);return {status:'verified',selected:rows.length,added:rows.length,alreadyPresent:0,contactAuthorized:false,messagesSent:0};},
     notify: async (_db, owner) => { recipients.push(owner); },
     getDb: () => db,
     authenticate: async req => {
@@ -97,6 +100,12 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal((await call({...batch,contactIds:[contactId,contactId]},'seller')).status,422);
   assert.equal((await call({...batch,contactIds:[contactId,'quote-'+'0'.repeat(64)]},'seller')).status,404);
   const exported=(await call(batch,'seller')).data.receipts;
+  assert.equal((await call({...batch,action:'evidence-transfer'})).status,401);
+  assert.equal((await call({...batch,action:'evidence-transfer'},'other')).status,404);
+  assert.equal((await call({...batch,action:'evidence-transfer',reviewed:false},'seller')).status,422);
+  assert.equal(transferred.length,0);
+  assert.equal((await call({...batch,action:'evidence-transfer'},'seller')).data.status,'verified');
+  assert.deepEqual(transferred,[exported]);
   assert.equal(exported.length,1);assert.equal(exported[0].contactAuthorized,false);
   assert.ok(!JSON.stringify(exported).includes(quote.contact));
   assert.equal((await call({action:'evidence',contactId,reviewed:true})).status,401);
@@ -167,4 +176,5 @@ test('Google Ads isolated webhook rejects production and never touches storage',
   assert.equal((await call({...payload,google_key:'bad'})).status,422);
   assert.equal((await call({...payload,form_id:999})).status,422);
 });
+
 
