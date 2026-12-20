@@ -6,7 +6,19 @@ export type PlatformType = 'google_maps' | 'google_business' | 'google_search' |
 
 export interface FieldEvidence {value: unknown; sourceUrl: string; source: string; retrievedAt: string; excerpt: string;}
 export interface Provenance {professionalContacts?:ProfessionalContact[];corporateOfficers?:Array<{nome:string;qualificacao:string}>;companyContactLabel?:string;authorDeclaredLocation?:string;publicationLocation?:string;groupContext?:string;evidence?: Record<string, FieldEvidence>; verificationStatus?: 'source_observed'; recordType?: 'purchase_mention'|'marketplace_product'|'marketplace_question'|'potential_company'; prospectSector?:string; prospectingBasis?:string; intent?: string; authorProfileUrl?: string; publishedAt?: string; geographicStatus?: string; matchedProduct?: string;}
+export interface QuoteIntent {
+  version: 1;
+  stage: 'quote_requested';
+  horizon: 'immediate'|'within_7_days'|'within_30_days'|'researching'|'unspecified';
+  priority: 'high'|'medium'|'low'|'unclassified';
+  basis: 'buyer_declared'|'not_declared';
+  requestedAt: string;
+  contactPermission: {channel:'email'|'phone'|'whatsapp';scope:'this_quote_only';capturedAt:string};
+  externalExecution: false;
+  purchaseConfirmed: false;
+}
 export interface Contact extends Provenance {
+  quoteIntent?: QuoteIntent;
   id?: string;
   name: string;
   cnpj?: string;

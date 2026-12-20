@@ -5,6 +5,7 @@
 <label>Tipo de comprador<select name="buyerType"><option value="">Prefiro não informar</option><option>Pessoa física</option><option>Pessoa jurídica</option><option>Produtor rural</option><option>Construtora</option><option>Responsável por galpão</option><option>Outra empresa</option></select></label>
 <label>Cidade e UF<input name="city" maxlength="100" required placeholder="Cidade/UF"></label><label>CEP<input name="cep" required inputmode="numeric" pattern="[0-9]{5}-?[0-9]{3}" autocomplete="postal-code"></label>
 <label>Quantidade (unidades)<input name="quantity" type="number" min="1" max="1000000" required></label>
+<label>Quando pretende comprar?<select name="purchaseHorizon"><option value="unspecified">Prefiro não informar</option><option value="immediate">Assim que possível</option><option value="within_7_days">Em até 7 dias</option><option value="within_30_days">Em até 30 dias</option><option value="researching">Estou pesquisando</option></select></label>
 <label>Canal de retorno<select name="channel"><option value="email">E-mail</option><option value="phone">Telefone</option><option value="whatsapp">WhatsApp</option></select></label>
 <label>Contato<input name="contact" maxlength="254" required></label>
 <label class="consent"><input name="consent" type="checkbox" required><span>Autorizo o fornecedor a receber estes dados e retornar exclusivamente sobre este orçamento.</span></label>

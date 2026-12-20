@@ -1,3 +1,4 @@
+import { quoteIntent, normalizePurchaseHorizon, intentKeywordPlan } from './quoteIntent.js';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { getServerFirestore, radarKey } from './radarStore.js';
@@ -15,6 +16,8 @@ export function normalizeQuote(body, offer) {
   const city = text(body.city, 100);
   const cep = text(body.cep, 20).replace('-', '');
   const quantity = Number(body.quantity);
+  let horizon;
+  try { horizon = normalizePurchaseHorizon(body.purchaseHorizon); } catch (error) { invalid(error.message); }
   const channel = body.channel;
   const contact = text(body.contact, 254);
   if (body.consent !== true || !name || !city || !/^\d{8}$/.test(cep) ||
@@ -35,7 +38,7 @@ export function normalizeQuote(body, offer) {
       (offer.prefixes.length && !offer.prefixes.some(prefix => cep.startsWith(prefix)))) {
     throw new SearchError('O fornecedor não atende este CEP ou esta quantidade no momento.', 409);
   }
-  return { name, city, cep, quantity, channel, address };
+  return { name, city, cep, quantity, channel, address, horizon };
 }
 
 export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner } = {}) {
@@ -64,7 +67,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     const offerRef = id && offerId.test(id) ? offers.doc(id) : null;
     if (action === 'list') {
       const snapshot = await offers.where('owner', '==', owner).limit(100).get();
-      return { offers: snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+      return { offers: snapshot.docs.map(doc => { const data = doc.data(); const validProduct = typeof data.product === 'string' && data.product.trim() && data.product.length <= 120; return { id: doc.id, ...data, ...(validProduct ? { intentPlan: intentKeywordPlan(data.product) } : {}) }; }) };
     }
     if (action === 'save') {
       const product = text(body.product, 120);
@@ -110,7 +113,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
       const offer = (await tx.get(offerRef)).data();
       if (!offer?.active) throw new SearchError('Oferta indisponível.', 404);
       const quote = normalizeQuote(body, offer);
-      const { name, city, cep, quantity, channel, address } = quote;
+      const { name, city, cep, quantity, channel, address, horizon } = quote;
       const key = radarKey([id, day, address, cep, quantity]);
       const contact = db.collection('users').doc(offer.owner).collection('contacts').doc('quote-' + key);
       const [existing, usage] = await Promise.all([tx.get(contact), tx.get(counter)]);
@@ -126,6 +129,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         ...(channel === 'whatsapp' ? { whatsapp: address } : {}),
         profileUrl: '', platform: 'website', status: 'new', category: 'Pedido de orçamento',
         matchedProduct: offer.product,
+        quoteIntent: quoteIntent({ horizon, channel, requestedAt: new Date(now).toISOString() }),
         ...(entityType !== 'unknown' ? { entityType } : {}),
         quoteEvidence: {version:1,source:'first_party_quote',sourceKey:randomBytes(32).toString('hex'),product:offer.product,quantity,requestedAt:new Date(now).toISOString(),entityType,entityTypeBasis:entityType==='unknown'?'unconfirmed':'self_declared'},
         ...(buyerTypes.has(body.buyerType) ? { role: body.buyerType } : {}),
