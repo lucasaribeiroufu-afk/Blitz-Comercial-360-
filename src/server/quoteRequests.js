@@ -1,4 +1,4 @@
-import { quoteIntent, normalizePurchaseHorizon, intentKeywordPlan } from './quoteIntent.js';
+import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { getServerFirestore, radarKey } from './radarStore.js';
@@ -45,7 +45,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
   return async (req, res) => makeHandler(async body => {
     const { action, id } = body;
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
-    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence'].includes(action);
+    const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match'].includes(action);
     const owner = merchantAction ? await authenticate(req) : null;
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
@@ -67,7 +67,11 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     const offerRef = id && offerId.test(id) ? offers.doc(id) : null;
     if (action === 'list') {
       const snapshot = await offers.where('owner', '==', owner).limit(100).get();
-      return { offers: snapshot.docs.map(doc => { const data = doc.data(); const validProduct = typeof data.product === 'string' && data.product.trim() && data.product.length <= 120; return { id: doc.id, ...data, ...(validProduct ? { intentPlan: intentKeywordPlan(data.product) } : {}) }; }) };
+      return { offers: snapshot.docs.map(doc => {
+        const data = doc.data();
+        try { return { id: doc.id, ...data, intentPlan: expandedIntentKeywordPlan(data.product, data.intentVocabulary) }; }
+        catch { return { id: doc.id, ...data, intentPlanError: true }; }
+      }) };
     }
     if (action === 'save') {
       const product = text(body.product, 120);
@@ -80,18 +84,39 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
       }
       const ref = offerRef || offers.doc(randomUUID());
       await db.runTransaction(async tx => {
-        if (offerRef && (await tx.get(ref)).data()?.owner !== owner) {
+        const previous = offerRef ? (await tx.get(ref)).data() : null;
+        if (offerRef && previous?.owner !== owner) {
           throw new SearchError('Oferta não encontrada.', 404);
         }
         if (!offerRef) {
           const existing = await tx.get(offers.where('owner', '==', owner).limit(100));
           if (existing.size >= 100) invalid('Limite de 100 ofertas atingido.');
         }
-        tx.set(ref, { owner, product, seller, stock, prefixes, active: true });
+        tx.set(ref, { owner, product, seller, stock, prefixes, active: true, ...(previous?.product === product && previous.intentVocabulary ? {intentVocabulary:previous.intentVocabulary} : {}) });
       });
       return { id: ref.id };
     }
     if (!offerRef) throw new SearchError('Oferta não encontrada.', 404);
+    if (action === 'intent-config') {
+      if (body.reviewed !== true) invalid('Confirme a revisão dos termos de produto.');
+      if (!Array.isArray(body.aliases) || !Array.isArray(body.exclusions)) invalid('Informe listas de sinônimos e exclusões.');
+      await db.runTransaction(async tx => {
+        const offer = (await tx.get(offerRef)).data();
+        if (offer?.owner !== owner) throw new SearchError('Oferta não encontrada.', 404);
+        let vocabulary;
+        try { vocabulary = normalizeIntentVocabulary(offer.product, body.aliases, body.exclusions); }
+        catch (error) { invalid(error.message); }
+        tx.update(offerRef, {intentVocabulary: vocabulary});
+      });
+      return {ok:true};
+    }
+    if (action === 'intent-match') {
+      const offer = (await offerRef.get()).data();
+      if (offer?.owner !== owner) throw new SearchError('Oferta não encontrada.', 404);
+      if (!offer.active || offer.stock < 1) return {status:'unavailable',basis:'inactive_or_no_stock',externalExecution:false,identityAvailable:false};
+      try { return matchIntentVocabulary(offer.product,offer.intentVocabulary,body.query); }
+      catch (error) { invalid(error.message); }
+    }
     if (action === 'disable') {
       await db.runTransaction(async tx => {
         if ((await tx.get(offerRef)).data()?.owner !== owner) throw new SearchError('Oferta não encontrada.', 404);

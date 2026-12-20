@@ -12,7 +12,10 @@ test('public quotes qualify against private offers and write once to the owner�
       collection: child => collection(path + '/' + id + '/' + child),
       get: async () => snapshot(path + '/' + id),
     }),
-    where: () => ({ limit: () => ({ size: 0 }) }),
+    where: (field, op, value) => ({ limit: () => {
+      const docs=[...records.entries()].filter(([key,data])=>key.startsWith(path+'/')&&key.split('/').length===path.split('/').length+1&&data[field]===value).map(([key,data])=>({id:key.split('/').at(-1),data:()=>data}));
+      return {size:docs.length,get:async()=>({docs})};
+    } }),
   });
   const snapshot = path => ({ exists: records.has(path), data: () => records.get(path) });
   const db = {
@@ -47,6 +50,22 @@ test('public quotes qualify against private offers and write once to the owner�
   const { id } = offer.data;
   assert.deepEqual((await call({ action: 'read', id })).data, { product: 'Tinta térmica', seller: 'Fornecedor' });
   assert.equal((await call({ action: 'disable', id }, 'other')).status, 404);
+  const config={action:'intent-config',id,aliases:['Revestimento térmico'],exclusions:['Tinta impermeabilizante'],reviewed:true};
+  assert.equal((await call(config)).status,401);
+  assert.equal((await call(config,'other')).status,404);
+  assert.equal((await call({...config,reviewed:false},'seller')).status,422);
+  assert.equal((await call({...config,exclusions:['térmica']},'seller')).status,422);
+  assert.equal((await call(config,'seller')).status,200);
+  assert.equal((await call({action:'list'},'seller')).data.offers[0].intentPlan.terms.length,10);
+  assert.equal((await call({action:'list'},'other')).data.offers.length,0);
+  assert.deepEqual((await call({action:'read',id})).data,{product:'Tinta térmica',seller:'Fornecedor'});
+  const match={action:'intent-match',id,query:'comprar revestimento termico'};
+  assert.equal((await call(match)).status,401);
+  assert.equal((await call(match,'other')).status,404);
+  assert.equal((await call(match,'seller')).data.basis,'operator_approved_alias');
+  assert.equal((await call({...match,query:'tinta impermeabilizante'},'seller')).data.status,'excluded');
+  assert.equal((await call({...match,query:'tinta automotiva'},'seller')).data.status,'no_match');
+
   const quote = { action: 'request', id, buyerType:'Pessoa física', purchaseHorizon:'within_7_days', name: 'Comprador teste', city: 'Uberlândia/MG', cep: '38400-100', quantity: 5, channel: 'email', contact: 'buyer@example.test', consent: true };
   assert.equal((await call({ ...quote, consent: false })).status, 422);
   assert.equal((await call({ ...quote, purchaseHorizon: 'high' })).status, 422);
@@ -81,4 +100,5 @@ test('public quotes qualify against private offers and write once to the owner�
   assert.equal(pj[1].quoteEvidence.entityType,'pj');
   assert.equal((await call({ action: 'disable', id }, 'seller')).status, 200);
   assert.equal((await call(quote)).status, 404);
+  assert.equal((await call({action:'intent-match',id,query:'tinta térmica'},'seller')).data.status,'unavailable');
 });
