@@ -71,8 +71,11 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal((await call({ ...quote, purchaseHorizon: 'high' })).status, 422);
   assert.equal((await call({ ...quote, cep: '01000-100' })).status, 409);
   assert.equal((await call({ ...quote, quantity: 11 })).status, 409);
-  assert.equal((await call(quote)).status, 200);
-  assert.equal((await call({ ...quote, purchaseHorizon: 'researching', quoteIntent: {priority:'low'} })).status, 200);
+  const first=await call(quote);
+  assert.equal(first.status,200);
+  assert.match(first.data.revocationCode,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify([...records]).includes(first.data.revocationCode));
+  assert.deepEqual((await call({ ...quote, purchaseHorizon: 'researching', quoteIntent: {priority:'low'} })).data,{ok:true});
   const leads = [...records.entries()].filter(([path]) => path.startsWith('users/'));
   assert.equal(leads.length, 1);
   assert.deepEqual(recipients, ['seller']);
@@ -116,7 +119,37 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal((await call({action:'evidence',contactId,reviewed:true},'seller')).data.receipt.contactAuthorized,false);
   assert.deepEqual((await call({action:'evidence',contactId,reviewed:true},'seller')).data.receipt,receipt);
 
+  const newBuyer={...quote,contact:'other@example.test',quantity:8};
+  const request=await call(newBuyer);
+  const buyerRecord=[...records.entries()].find(([path,record])=>path.startsWith('users/')&&record.email===newBuyer.contact);
+  const buyerId=buyerRecord[0].split('/').at(-1);
+  assert.equal((await call({action:'buyer-revoke',revocationCode:'bad'})).status,422);
+  const unknown=await call({action:'buyer-revoke',revocationCode:'0'.repeat(64)});
+  const revoked=await call({action:'buyer-revoke',revocationCode:request.data.revocationCode});
+  assert.deepEqual(revoked,unknown);
+  assert.deepEqual(await call({action:'buyer-revoke',revocationCode:request.data.revocationCode}),revoked);
+  assert.equal((await call({action:'contact-status',contactId:buyerId,channel:'email'},'seller')).data.state,'revoked');
+  assert.equal((await call({...newBuyer,quantity:9})).status,200);
+  const blockedBuyer=[...records.entries()].find(([path,record])=>path.startsWith('users/')&&record.quoteEvidence?.quantity===9);
+  assert.ok(blockedBuyer[1].quoteReturnRevokedAt);
+  assert.equal((await call({action:'evidence',contactId:buyerId,reviewed:true},'seller')).data.receipt.contactAuthorized,false);
   assert.equal((await call({ action: 'disable', id }, 'seller')).status, 200);
   assert.equal((await call(quote)).status, 404);
   assert.equal((await call({action:'intent-match',id,query:'tinta tÃ©rmica'},'seller')).data.status,'unavailable');
+});
+
+
+test('Google Ads isolated webhook rejects production and never touches storage',async()=>{
+  let config={};
+  const handler=createQuoteHandler({getDb:()=>{throw new Error('must not access DB')},getGoogleTestConfig:()=>config});
+  async function call(body){let status,data;await handler({method:'POST',query:{mode:'google-lead-test'},body},{setHeader(){},status(c){status=c;return this},json(d){data=d;}});return {status,data};}
+  const payload={google_key:'synthetic-secret-12345',form_id:123,campaign_id:456,is_test:true,lead_id:'test-only',user_column_data:[{column_id:'EMAIL',string_value:'synthetic@example.test'}]};
+  assert.equal((await call(payload)).status,503);
+  config={expectedKey:payload.google_key,formId:'123',campaignId:'456'};
+  const result=await call(payload);
+  assert.equal(result.status,200);
+  assert.deepEqual(result.data,{status:'test_only',recognizedFieldCount:1,contactFieldPresent:true,persisted:false,contactAuthorized:false,externalExecution:false});
+  assert.equal((await call({...payload,is_test:false})).status,422);
+  assert.equal((await call({...payload,google_key:'bad'})).status,422);
+  assert.equal((await call({...payload,form_id:999})).status,422);
 });

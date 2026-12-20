@@ -236,6 +236,9 @@ export function ContactTableView({
       fileSuffix = `filtrados_${listToExport.length}`;
     }
 
+    // First-party requests have a dedicated reviewed evidence export.
+    listToExport = listToExport.filter(contact => !contact.id?.startsWith('quote-'));
+    fileSuffix = (targetScope === 'all' ? 'todos_' : 'filtrados_') + listToExport.length;
     if (listToExport.length === 0) {
       alert('Nenhum contato disponível para exportação com os parâmetros atuais.');
       return;
@@ -382,7 +385,7 @@ export function ContactTableView({
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
                 <span>
-                  Exportar CSV ({filteredContacts.length})
+                  Exportar CSV ({filteredContacts.filter(c=>!c.id?.startsWith('quote-')).length})
                 </span>
               </button>
               
@@ -766,6 +769,13 @@ export function ContactTableView({
               </thead>
               <tbody className="divide-y divide-zinc-800/60 font-medium">
                 {filteredContacts.map((contact) => {
+                  if (contact.id?.startsWith('quote-')) return (
+                    <tr key={contact.id} className="border-zinc-800">
+                      <td className="p-3.5">{contact.matchedProduct || 'Pedido de orçamento'}</td>
+                      <td colSpan={7} className="p-3.5 text-zinc-400">Pedido de orçamento · {contact.entityType || 'Tipo não confirmado'} · {contact.quoteReturnRevokedAt ? 'Retorno revogado' : 'Revisão necessária'}</td>
+                      <td className="p-3.5 text-teal-300">Revisar na área de orçamentos</td>
+                    </tr>
+                  );
                   const resolvedPhone = resolveWhatsAppNumber(contact);
                   const cleanPhone = resolvedPhone.cleanPhone;
                   const displayPhone = resolvedPhone.displayPhone;
@@ -1206,3 +1216,4 @@ export function ContactTableView({
     </div>
   );
 }
+

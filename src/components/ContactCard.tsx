@@ -66,6 +66,14 @@ export function ContactCard({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isPitchModalOpen, setIsPitchModalOpen] = useState(false);
 
+  if (contact.id?.startsWith('quote-')) return (
+    <article className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-2">
+      <p className="text-sm text-teal-300">Pedido de orçamento</p>
+      <h3 className="font-semibold text-white">{contact.matchedProduct || 'Orçamento'}</h3>
+      <p className="text-xs text-zinc-400">{contact.entityType || 'Tipo não confirmado'} · {contact.quoteReturnRevokedAt ? 'Retorno revogado' : 'Revisão necessária'}</p>
+      <p className="text-xs text-zinc-400">Use a área de pedidos de orçamento para revisar o retorno e exportar evidências.</p>
+    </article>
+  );
   const resolvedPhone = resolveWhatsAppNumber(contact);
   const establishmentPhone = resolvedPhone.establishmentPhone || contact.establishmentPhone || contact.phone;
   const decisionMakerPhone = contact.decisionMakerPhone || '';
@@ -951,3 +959,4 @@ export function ContactCard({
     </div>
   );
 }
+

@@ -1,6 +1,7 @@
 import { bindQuoteReturn, reviewQuoteReturn, validQuoteBinding, reviewedQuoteReceipt } from './quoteContactGuard.js';
 import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { inspectGoogleLeadTest } from './googleLeadTestIntake.js';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { getServerFirestore, radarKey } from './radarStore.js';
 import { configureQuotePush, notifyQuoteOwner } from './quotePush.js';
@@ -11,6 +12,10 @@ const buyerTypes = new Set(['Pessoa física', 'Pessoa jurídica', 'Produtor rura
 const offerId = /^[a-f0-9-]{36}$/;
 const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const invalid = message => { throw new SearchError(message, 422); };
+const tokenDigest = token => createHash('sha256').update(token).digest('hex');
+const revocationCodePattern = /^[a-f0-9]{64}$/;
+const revokedResponse = () => ({ok:true, message:'Solicitação processada. Se o código for válido, o retorno foi revogado.'});
+const googleTestConfig = () => ({expectedKey:process.env.GOOGLE_LEAD_TEST_KEY,formId:process.env.GOOGLE_LEAD_TEST_FORM_ID,campaignId:process.env.GOOGLE_LEAD_TEST_CAMPAIGN_ID});
 
 export function normalizeQuote(body, offer) {
   const name = text(body.name, 100);
@@ -42,8 +47,15 @@ export function normalizeQuote(body, offer) {
   return { name, city, cep, quantity, channel, address, horizon };
 }
 
-export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner } = {}) {
+export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig } = {}) {
   return async (req, res) => makeHandler(async body => {
+    if (req.query?.mode === 'google-lead-test') {
+      try { return inspectGoogleLeadTest(body,getGoogleTestConfig()); }
+      catch (error) {
+        if(error.message==='Test configuration unavailable') throw new SearchError('Webhook de teste indisponível.',503);
+        throw new SearchError('Evento de teste rejeitado.',422);
+      }
+    }
     const { action, id } = body;
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
     const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match', 'contact-status', 'contact-revoke'].includes(action);
@@ -51,6 +63,26 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
     if (pushAction) return configureQuotePush(db, owner, body);
+    if (action === 'buyer-revoke') {
+      const code = body.revocationCode;
+      if(typeof code!=='string'||!revocationCodePattern.test(code)) invalid('Informe o código de revogação de 64 caracteres.');
+      const tokenRef = db.collection('_blitzQuoteRevocationTokens').doc(tokenDigest(code));
+      return db.runTransaction(async tx => {
+        const token=(await tx.get(tokenRef)).data();
+        if(token?.version!==1||token.usedAt||typeof token.owner!=='string'||!token.owner||token.owner.includes('/')||
+          !/^quote-[a-f0-9]{64}$/.test(token.contactId)||!revocationCodePattern.test(token.addressKey)) return revokedResponse();
+        const ref=db.collection('users').doc(token.owner).collection('contacts').doc(token.contactId);
+        const suppression=db.collection('_blitzQuoteSuppression').doc(token.addressKey);
+        const [snapshot,prior]=await Promise.all([tx.get(ref),tx.get(suppression)]);
+        const record=snapshot.data();
+        const matches=record?.quoteEvidence?.source==='first_party_quote'&&validQuoteBinding(record.quoteReturnBinding)&&record.quoteReturnBinding.addressKey===token.addressKey;
+        const revokedAt=new Date().toISOString();
+        if(matches&&!record.quoteReturnRevokedAt) tx.update(ref,{quoteReturnRevokedAt:revokedAt});
+        if(!prior.exists) tx.set(suppression,{version:1,revokedAt});
+        tx.update(tokenRef,{usedAt:revokedAt});
+        return revokedResponse();
+      });
+    }
     if (action === 'contact-status' || action === 'contact-revoke') {
       if (typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione um pedido de orçamento.');
       if (action === 'contact-revoke' && body.confirmed !== true) invalid('Confirme a revogação solicitada.');
@@ -178,12 +210,15 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         notes: blocked.exists ? `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Retorno suprimido por revogação anterior.` : `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Autorizou retorno por ${channel === 'email' ? 'e-mail' : channel === 'phone' ? 'telefone' : 'WhatsApp'} exclusivamente sobre este pedido.`,
         createdAt: now, updatedAt: now,
       });
-      return offer.owner;
+      const revocationCode=randomBytes(32).toString('hex');
+      tx.set(db.collection('_blitzQuoteRevocationTokens').doc(tokenDigest(revocationCode)),{version:1,owner:offer.owner,contactId:'quote-'+key,addressKey:binding.addressKey,createdAt:new Date(now).toISOString()});
+      return {owner:offer.owner,revocationCode};
     });
     if (recipient) {
-      try { await notify(db, recipient); }
+      try { await notify(db, recipient.owner); }
       catch { console.warn("Não foi possível enviar o alerta de orçamento."); }
     }
-    return { ok: true };
+    return { ok: true, ...(recipient ? {revocationCode:recipient.revocationCode} : {}) };
   })(req, res);
 }
+
