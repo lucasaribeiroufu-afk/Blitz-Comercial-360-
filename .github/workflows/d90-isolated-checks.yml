@@ -33,3 +33,34 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+  firebase-d91:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      D91_EMULATOR_ONLY: '1'
+      GCLOUD_PROJECT: demo-blitz-d91
+      FIREBASE_CLI_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm ci
+      - name: Refuse non-emulator runtime
+        run: |
+          node --check ci/d91-firebase-emulator.test.mjs
+          if D91_EMULATOR_ONLY=0 node ci/d91-firebase-emulator.test.mjs; then exit 1; fi
+      - name: Isolated Firebase Auth and Firestore acceptance
+        run: >-
+          npx --yes --package=firebase-tools@16.0.1 firebase
+          --project demo-blitz-d91 --config firebase.d91.json
+          emulators:exec --only auth,firestore
+          "node --test ci/d91-firebase-emulator.test.mjs"
