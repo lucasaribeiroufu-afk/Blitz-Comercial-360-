@@ -64,3 +64,14 @@ jobs:
           --project demo-blitz-d91 --config firebase.d91.json
           emulators:exec --only auth,firestore
           "node --test ci/d91-firebase-emulator.test.mjs"
+  firebase-d92-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test ci/d92-staging-preflight.test.mjs
