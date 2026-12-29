@@ -2,6 +2,7 @@
   "framework": null,
   "buildCommand": "npm run build",
   "outputDirectory": "public",
+  "git": {"deploymentEnabled": {"d90-quote-origin-staging": false}},
   "functions": {
     "api/index.js": {
       "maxDuration": 60,
