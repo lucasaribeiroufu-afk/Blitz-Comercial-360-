@@ -1,6 +1,7 @@
 import { bindQuoteReturn, reviewQuoteReturn, validQuoteBinding, reviewedQuoteReceipt } from './quoteContactGuard.js';
 import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
-import { METRICS_LIMIT, summarizeQuoteRecords, buildReviewedQuoteBatch } from './quoteMetrics.js';
+import { METRICS_LIMIT } from './quoteMetrics.js';
+import { quoteEnvironment, commercialQuoteOrigin, isCommercialQuote, summarizeCommercialQuotes, buildCommercialQuoteBatch } from './quoteOrigin.js';
 import { transferConfig, transferReviewedQuotes } from './quoteTransfer.js';
 import { inspectGoogleLeadTest } from './googleLeadTestIntake.js';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -49,7 +50,7 @@ export function normalizeQuote(body, offer) {
   return { name, city, cep, quantity, channel, address, horizon };
 }
 
-export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig, getTransferConfig = transferConfig, sendTransfer = transferReviewedQuotes } = {}) {
+export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig, getTransferConfig = transferConfig, sendTransfer = transferReviewedQuotes, getQuoteEnvironment = quoteEnvironment } = {}) {
   return async (req, res) => makeHandler(async body => {
     if (req.query?.mode === 'google-lead-test') {
       try { return inspectGoogleLeadTest(body,getGoogleTestConfig()); }
@@ -62,6 +63,9 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     const pushAction = ['push-key', 'push-subscribe', 'push-disable'].includes(action);
     const merchantAction = pushAction || ['list', 'save', 'disable', 'evidence', 'intent-config', 'intent-match', 'contact-status', 'contact-revoke', 'metrics', 'evidence-batch', 'evidence-transfer'].includes(action);
     const owner = merchantAction ? await authenticate(req) : null;
+    // Explicit server scope; never trust a body-provided environment. The Google
+    // test-only path above is independent and does not touch storage.
+    if (getQuoteEnvironment() !== 'commercial') throw new SearchError('Orçamentos comerciais indisponíveis neste ambiente.',503);
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
     if (pushAction) return configureQuotePush(db, owner, body);
@@ -95,7 +99,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         const binding = record.quoteReturnBinding;
         const suppression = validQuoteBinding(binding) ? db.collection('_blitzQuoteSuppression').doc(binding.addressKey) : null;
         const prior = suppression ? (await tx.get(suppression)).data() : null;
-        if (action === 'contact-status') return reviewQuoteReturn(record,{owner,channel:body.channel,suppressed:!!prior});
+        if (action === 'contact-status') return isCommercialQuote(record) ? reviewQuoteReturn(record,{owner,channel:body.channel,suppressed:!!prior}) : {state:'unverified',externalExecution:false,contactAuthorized:false};
         const revokedAt = record.quoteReturnRevokedAt || new Date().toISOString();
         if (!record.quoteReturnRevokedAt) tx.update(ref,{quoteReturnRevokedAt:revokedAt});
         if (suppression && !prior) tx.set(suppression,{version:1,revokedAt});
@@ -105,7 +109,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     if (action === 'metrics') {
       const snapshot=await db.collection('users').doc(owner).collection('contacts')
         .where('quoteEvidence.source','==','first_party_quote').limit(METRICS_LIMIT+1).get();
-      return {metrics:summarizeQuoteRecords(snapshot.docs.slice(0,METRICS_LIMIT).map(doc=>doc.data()),{truncated:snapshot.docs.length>METRICS_LIMIT})};
+      return {metrics:summarizeCommercialQuotes(snapshot.docs.slice(0,METRICS_LIMIT).map(doc=>doc.data()),{truncated:snapshot.docs.length>METRICS_LIMIT})};
     }
     if(action==='evidence-batch'||action==='evidence-transfer'){
       const ids=body.contactIds;
@@ -113,7 +117,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
       const collection=db.collection('users').doc(owner).collection('contacts');
       const snapshots=await Promise.all(ids.map(id=>collection.doc(id).get()));
       let receipts;
-      try{receipts=buildReviewedQuoteBatch(snapshots.map(snapshot=>snapshot.data()));}
+      try{receipts=buildCommercialQuoteBatch(snapshots.map(snapshot=>snapshot.data()));}
       catch{throw new SearchError('Lote indisponível: pedido inválido, vencido ou não pertencente à conta.',404);}
       if(action==='evidence-batch')return {receipts};
       let config;
@@ -123,8 +127,9 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     if (action === 'evidence') {
       if (body.reviewed !== true || typeof body.contactId !== 'string' || !/^quote-[a-f0-9]{64}$/.test(body.contactId)) invalid('Selecione explicitamente um pedido para revisão.');
       const snapshot = await db.collection('users').doc(owner).collection('contacts').doc(body.contactId).get();
-      const e = snapshot.data()?.quoteEvidence;
-      if (!e || e.version !== 1 || e.source !== 'first_party_quote') throw new SearchError('Evidência de orçamento indisponível.', 404);
+      const record = snapshot.data();
+      const e = record?.quoteEvidence;
+      if (!isCommercialQuote(record) || !e || e.version !== 1 || e.source !== 'first_party_quote') throw new SearchError('Evidência de orçamento indisponível.', 404);
       // Strict projection: no contact, precise address, owner, offer ID or original CRM notes.
       return {receipt: reviewedQuoteReceipt(e)};
     }
@@ -225,6 +230,7 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
         quoteReturnBinding: binding,
         ...(blocked.exists ? {quoteReturnRevokedAt: new Date(now).toISOString()} : {}),
         ...(entityType !== 'unknown' ? { entityType } : {}),
+        quoteOrigin: commercialQuoteOrigin(),
         quoteEvidence: {version:1,source:'first_party_quote',sourceKey:randomBytes(32).toString('hex'),product:offer.product,quantity,requestedAt:new Date(now).toISOString(),entityType,entityTypeBasis:entityType==='unknown'?'unconfirmed':'self_declared'},
         ...(buyerTypes.has(body.buyerType) ? { role: body.buyerType } : {}),
         notes: blocked.exists ? `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Retorno suprimido por revogação anterior.` : `Solicitou orçamento de ${quantity} unidade(s) de ${offer.product}. Autorizou retorno por ${channel === 'email' ? 'e-mail' : channel === 'phone' ? 'telefone' : 'WhatsApp'} exclusivamente sobre este pedido.`,

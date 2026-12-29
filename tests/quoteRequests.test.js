@@ -28,7 +28,9 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   };
   const recipients = [];
   const transferred=[];
+  let scope='commercial';
   const handler = createQuoteHandler({
+    getQuoteEnvironment:()=>scope,
     getTransferConfig:owner=>{if(owner!=='seller')throw Error('unconfigured');return {test:true};},
     sendTransfer:async (rows,config)=>{transferred.push(rows);return {status:'verified',selected:rows.length,added:rows.length,alreadyPresent:0,contactAuthorized:false,messagesSent:0};},
     notify: async (_db, owner) => { recipients.push(owner); },
@@ -74,7 +76,14 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal((await call({ ...quote, purchaseHorizon: 'high' })).status, 422);
   assert.equal((await call({ ...quote, cep: '01000-100' })).status, 409);
   assert.equal((await call({ ...quote, quantity: 11 })).status, 409);
-  const first=await call(quote);
+  scope='staging';
+  const beforeIsolation=records.size;
+  assert.equal((await call({...quote,quoteOrigin:{version:1,environment:'commercial',method:'server_quote_intake'}})).status,503);
+  assert.equal((await call({action:'metrics'},'seller')).status,503);
+  assert.equal(records.size,beforeIsolation);
+  assert.equal(recipients.length,0);
+  scope='commercial';
+  const first=await call({...quote,quoteOrigin:{version:1,environment:'staging',method:'client'}});
   assert.equal(first.status,200);
   assert.match(first.data.revocationCode,/^[a-f0-9]{64}$/);
   assert.ok(!JSON.stringify([...records]).includes(first.data.revocationCode));
@@ -84,6 +93,7 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.deepEqual(recipients, ['seller']);
   assert.match(leads[0][0], /^users\/seller\/contacts\/quote-/);
   assert.equal(leads[0][1].email, quote.contact);
+  assert.deepEqual(leads[0][1].quoteOrigin,{version:1,environment:'commercial',method:'server_quote_intake'});
   assert.equal(leads[0][1].quoteIntent.priority, 'high');
   assert.equal(leads[0][1].quoteIntent.contactPermission.scope, 'this_quote_only');
   assert.equal(leads[0][1].quoteIntent.purchaseConfirmed, false);
@@ -94,6 +104,22 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   assert.equal(metrics.recent30d,1);assert.equal(metrics.entityTypes.pf,1);assert.equal(metrics.historicalPriority.high,1);
   assert.ok(!JSON.stringify(metrics).includes(quote.contact));assert.ok(!JSON.stringify(metrics).includes(contactId));
   const batch={action:'evidence-batch',contactIds:[contactId],reviewed:true};
+  const fakeId='quote-'+'f'.repeat(64);
+  const fakePath='users/seller/contacts/'+fakeId;
+  const fake={...leads[0][1],quoteOrigin:{version:1,environment:'staging',method:'server_quote_intake'}};
+  records.set(fakePath,fake);
+  const isolated=(await call({action:'metrics'},'seller')).data.metrics;
+  assert.equal(isolated.scanned,2);
+  assert.equal(isolated.originExcluded,1);
+  assert.equal(isolated.recent30d,1);
+  assert.equal((await call({action:'evidence',contactId:fakeId,reviewed:true},'seller')).status,404);
+  assert.equal((await call({...batch,contactIds:[contactId,fakeId]},'seller')).status,404);
+  assert.equal((await call({...batch,action:'evidence-transfer',contactIds:[fakeId]},'seller')).status,404);
+  assert.equal(transferred.length,0);
+  records.set(fakePath,{...fake,quoteOrigin:undefined});
+  assert.equal((await call({action:'metrics'},'seller')).data.metrics.originExcluded,1);
+  assert.equal((await call({action:'contact-status',contactId:fakeId,channel:'email'},'seller')).data.state,'unverified');
+  records.delete(fakePath);
   assert.equal((await call(batch)).status,401);
   assert.equal((await call(batch,'other')).status,404);
   assert.equal((await call({...batch,reviewed:false},'seller')).status,422);
@@ -178,3 +204,43 @@ test('Google Ads isolated webhook rejects production and never touches storage',
 });
 
 
+
+test('D90 authenticated metrics route uses bearer verification and isolates owner in memory',async()=>{
+  const {requireUser}=await import('../src/server/serverAuth.js');
+  const verified=[];
+  const owners=[];
+  const verifier=async token=>{
+    if(token!=='test-owner-token')throw Error('invalid token');
+    verified.push(token);
+    return {uid:'synthetic-owner'};
+  };
+  const query={where(field,op,value){
+    assert.deepEqual([field,op,value],['quoteEvidence.source','==','first_party_quote']);
+    return {limit(n){assert.equal(n,501);return {get:async()=>({docs:[]})};}};
+  }};
+  const db={collection(name){
+    assert.equal(name,'users');
+    return {doc(owner){
+      owners.push(owner);
+      return {collection(child){assert.equal(child,'contacts');return query;}};
+    }};
+  }};
+  let scope='commercial';
+  const handler=createQuoteHandler({getQuoteEnvironment:()=>scope,getDb:()=>db,
+    authenticate:req=>requireUser(req,verifier),notify:()=>{throw Error('must not notify');}});
+  async function call(token){
+    let status,data;
+    await handler({method:'POST',body:{action:'metrics',owner:'foreign',environment:'production'},headers:token?{authorization:'Bearer '+token}:{}},
+      {setHeader(){},status(code){status=code;return this},json(body){data=body}});
+    return {status,data};
+  }
+  assert.equal((await call()).status,401);
+  assert.equal((await call('invalid-token')).status,401);
+  assert.deepEqual(owners,[]);
+  assert.equal((await call('test-owner-token')).data.metrics.scanned,0);
+  assert.deepEqual(owners,['synthetic-owner']);
+  scope='unknown';
+  assert.equal((await call('test-owner-token')).status,503);
+  assert.deepEqual(owners,['synthetic-owner']);
+  assert.equal(verified.length,2);
+});

@@ -1,6 +1,7 @@
 {
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "git": {"deploymentEnabled": {"d90-quote-origin-staging": false}},
   "functions": {
     "api/**/*.js": {
       "maxDuration": 60
