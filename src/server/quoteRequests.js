@@ -1,7 +1,7 @@
 import { bindQuoteReturn, reviewQuoteReturn, validQuoteBinding, reviewedQuoteReceipt } from './quoteContactGuard.js';
 import { quoteIntent, normalizePurchaseHorizon, expandedIntentKeywordPlan, normalizeIntentVocabulary, matchIntentVocabulary } from './quoteIntent.js';
 import { METRICS_LIMIT } from './quoteMetrics.js';
-import { quoteEnvironment, commercialQuoteOrigin, isCommercialQuote, summarizeCommercialQuotes, buildCommercialQuoteBatch } from './quoteOrigin.js';
+import { quoteEnvironment, isProductionRuntime, commercialQuoteOrigin, isCommercialQuote, summarizeCommercialQuotes, buildCommercialQuoteBatch } from './quoteOrigin.js';
 import { transferConfig, transferReviewedQuotes } from './quoteTransfer.js';
 import { inspectGoogleLeadTest } from './googleLeadTestIntake.js';
 import { randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -50,7 +50,7 @@ export function normalizeQuote(body, offer) {
   return { name, city, cep, quantity, channel, address, horizon };
 }
 
-export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig, getTransferConfig = transferConfig, sendTransfer = transferReviewedQuotes, getQuoteEnvironment = quoteEnvironment } = {}) {
+export function createQuoteHandler({ getDb = getServerFirestore, authenticate = requireUser, notify = notifyQuoteOwner, getGoogleTestConfig = googleTestConfig, getTransferConfig = transferConfig, sendTransfer = transferReviewedQuotes, getQuoteEnvironment = quoteEnvironment, getProductionRuntime = isProductionRuntime } = {}) {
   return async (req, res) => makeHandler(async body => {
     if (req.query?.mode === 'google-lead-test') {
       try { return inspectGoogleLeadTest(body,getGoogleTestConfig()); }
@@ -65,7 +65,8 @@ export function createQuoteHandler({ getDb = getServerFirestore, authenticate = 
     const owner = merchantAction ? await authenticate(req) : null;
     // Explicit server scope; never trust a body-provided environment. The Google
     // test-only path above is independent and does not touch storage.
-    if (getQuoteEnvironment() !== 'commercial') throw new SearchError('Orçamentos comerciais indisponíveis neste ambiente.',503);
+    const protectiveRevocation = ['buyer-revoke','contact-revoke'].includes(action) && getProductionRuntime() === true;
+    if (getQuoteEnvironment() !== 'commercial' && !protectiveRevocation) throw new SearchError('Orçamentos comerciais indisponíveis neste ambiente.',503);
     const db = getDb();
     if (!db) throw new SearchError('A captação de orçamentos está indisponível.', 503);
     if (pushAction) return configureQuotePush(db, owner, body);

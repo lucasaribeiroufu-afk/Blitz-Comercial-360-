@@ -28,9 +28,10 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   };
   const recipients = [];
   const transferred=[];
-  let scope='commercial';
+  let scope='commercial', productionRuntime=false;
   const handler = createQuoteHandler({
     getQuoteEnvironment:()=>scope,
+    getProductionRuntime:()=>productionRuntime,
     getTransferConfig:owner=>{if(owner!=='seller')throw Error('unconfigured');return {test:true};},
     sendTransfer:async (rows,config)=>{transferred.push(rows);return {status:'verified',selected:rows.length,added:rows.length,alreadyPresent:0,contactAuthorized:false,messagesSent:0};},
     notify: async (_db, owner) => { recipients.push(owner); },
@@ -80,6 +81,7 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   const beforeIsolation=records.size;
   assert.equal((await call({...quote,quoteOrigin:{version:1,environment:'commercial',method:'server_quote_intake'}})).status,503);
   assert.equal((await call({action:'metrics'},'seller')).status,503);
+  assert.equal((await call({action:'buyer-revoke',revocationCode:'0'.repeat(64)})).status,503);
   assert.equal(records.size,beforeIsolation);
   assert.equal(recipients.length,0);
   scope='commercial';
@@ -174,7 +176,10 @@ test('public quotes qualify against private offers and write once to the ownerâ€
   const buyerId=buyerRecord[0].split('/').at(-1);
   assert.equal((await call({action:'buyer-revoke',revocationCode:'bad'})).status,422);
   const unknown=await call({action:'buyer-revoke',revocationCode:'0'.repeat(64)});
+  scope='unknown';productionRuntime=true;
+  assert.equal((await call({action:'metrics'},'seller')).status,503);
   const revoked=await call({action:'buyer-revoke',revocationCode:request.data.revocationCode});
+  scope='commercial';productionRuntime=false;
   assert.deepEqual(revoked,unknown);
   assert.deepEqual(await call({action:'buyer-revoke',revocationCode:request.data.revocationCode}),revoked);
   assert.equal((await call({action:'contact-status',contactId:buyerId,channel:'email'},'seller')).data.state,'revoked');
