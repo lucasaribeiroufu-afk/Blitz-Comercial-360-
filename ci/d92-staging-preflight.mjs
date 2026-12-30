@@ -1,6 +1,7 @@
 // D92: metadata-only, explicit dedicated Firebase project. Never a production route.
 import {pathToFileURL} from 'node:url';
 const PROJECT='blitz-quote-staging';
+const REGION='southamerica-east1';
 const PROD='gen-lang-client-0953585878';
 const blocked=['BLITZ_FIREBASE_SERVICE_ACCOUNT','GOOGLE_APPLICATION_CREDENTIALS','FIRESTORE_EMULATOR_HOST',
   'FIREBASE_AUTH_EMULATOR_HOST','SHERLOCK_QUOTE_BRIDGE_KEY','SHERLOCK_QUOTE_BRIDGE_URL','FIREBASE_TOKEN'];
@@ -44,15 +45,16 @@ export async function preflight(env,{fetcher=fetch}={}){
     throw Error('D92 billing isolation not confirmed');
   const listing=await getJson(fetcher,'https://firestore.googleapis.com/v1/projects/'+project+'/databases',token);
   if(!Array.isArray(listing?.databases)||listing.databases.length!==1||
+    (listing.nextPageToken!==undefined&&listing.nextPageToken!=='')||
     (listing.unreachable!==undefined&&(!Array.isArray(listing.unreachable)||listing.unreachable.length!==0)))
     throw Error('D92 one-database isolation not confirmed');
   const db=listing.databases[0];
   if(db?.name!=='projects/'+project+'/databases/(default)'||db.type!=='FIRESTORE_NATIVE'||
-    db.databaseEdition!=='STANDARD'||
+    db.databaseEdition!=='STANDARD'||db.locationId!==REGION||
     db.pointInTimeRecoveryEnablement!=='POINT_IN_TIME_RECOVERY_DISABLED')
     throw Error('D92 database scope not confirmed');
   return {status:'metadata_verified',project,defaultNativeDatabase:true,billingEnabled:false,
-    databaseCount:1,readOnly:true,documentReads:0,documentWrites:0,
+    databaseCount:1,region:REGION,readOnly:true,documentReads:0,documentWrites:0,
     authVerified:false,rulesVerified:false,commercialReady:false};
 }
 

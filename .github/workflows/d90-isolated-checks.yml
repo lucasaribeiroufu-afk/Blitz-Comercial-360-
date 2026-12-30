@@ -75,3 +75,19 @@ jobs:
         with:
           node-version: '22'
       - run: node --test ci/d92-staging-preflight.test.mjs
+  firebase-d94-denial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test ci/d94-live-denial.test.mjs
+      - name: One real unauthenticated staging GET
+        env:
+          D94_PROBE: STAGING-UNAUTH-GET-ONLY
+          D94_FIREBASE_PROJECT: blitz-quote-staging
+        run: node ci/d94-live-denial.mjs

@@ -4,7 +4,7 @@ import {preflight,validatePreflight} from './d92-staging-preflight.mjs';
 const project='blitz-quote-staging';
 const env={D92_READ_ONLY:'BLITZ-STAGING-METADATA-ONLY',D92_FIREBASE_PROJECT:project,D92_CLOUD_OAUTH_TOKEN:'fixture-only-not-real'};
 const goodBilling={name:'projects/'+project+'/billingInfo',projectId:project,billingEnabled:false};
-const goodDb={name:'projects/'+project+'/databases/(default)',type:'FIRESTORE_NATIVE',databaseEdition:'STANDARD',pointInTimeRecoveryEnablement:'POINT_IN_TIME_RECOVERY_DISABLED'};
+const goodDb={name:'projects/'+project+'/databases/(default)',type:'FIRESTORE_NATIVE',databaseEdition:'STANDARD',locationId:'southamerica-east1',pointInTimeRecoveryEnablement:'POINT_IN_TIME_RECOVERY_DISABLED'};
 const json=x=>new Response(JSON.stringify(x),{status:200,headers:{'content-type':'application/json'}});
 const mock=(billing=goodBilling,listing={databases:[goodDb]})=>{
   const calls=[];
@@ -54,4 +54,11 @@ test('source errors, non-JSON and oversized responses fail closed without sensit
 test('invalid scope never invokes fetch',async()=>{
   let calls=0;await assert.rejects(()=>preflight({}, {fetcher:async()=>{calls++;return json({});}}));
   assert.equal(calls,0);
+});
+
+test('D94 requires the authorized immutable region and rejects incomplete pagination',async()=>{
+  for(const listing of [{databases:[{...goodDb,locationId:'nam5'}]},{databases:[{...goodDb,locationId:undefined}]},{databases:[goodDb],nextPageToken:'more'}]){
+    const m=mock(goodBilling,listing);await assert.rejects(()=>preflight(env,m));
+  }
+  const m=mock();assert.equal((await preflight(env,m)).region,'southamerica-east1');
 });
