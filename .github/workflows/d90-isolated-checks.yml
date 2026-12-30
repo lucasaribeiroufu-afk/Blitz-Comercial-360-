@@ -120,3 +120,15 @@ jobs:
           --project demo-blitz-d95 --config .d95.firebase.json
           emulators:exec --only auth,firestore
           "node --test ci/d95-firebase-emulator.test.mjs"
+
+  outbox-d98:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test ci/d98-outbox.test.mjs
