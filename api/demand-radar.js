@@ -1,10 +1,11 @@
 import { protectedHandler } from "../src/server/serverAuth.js";
 import { startBuyerRadar } from "../src/server/buyerRadar.js";
-import { productRadar, productRadarEnabled } from "../src/server/productRadar.js";
+import { productRadarEnabled } from "../src/server/productRadar.js";
+import { combinedProductRadar } from "../src/server/commercialProductRadar.js";
 import { SearchError } from "../src/server/verifiedSearch.js";
 
 // Express and Vercel share this same guarded dispatch; injectable only for isolated tests.
-export function createDemandRadarHandler({env=process.env,verifyToken,productSearch=productRadar,legacySearch=startBuyerRadar}={}){
+export function createDemandRadarHandler({env=process.env,verifyToken,productSearch=combinedProductRadar,legacySearch=startBuyerRadar}={}){
   return protectedHandler(async (body, deps) => {
     if (body.action === "product-radar-v1") {
       if (!productRadarEnabled(env)) throw new SearchError("Radar D101 restrito à homologação.", 403);

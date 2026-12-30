@@ -27,7 +27,7 @@ jobs:
       - run: npm run ativa:test
       - run: npm run lint
       - run: npm run build
-      - name: Probe the FISIOGEL product via official public API
+      - name: Probe FISIOGEL through protected loopback HTTP and original public sources
         env:
           D101_PUBLIC_PROBE: PNCP_READ_ONLY
         run: node ci/d101-live.mjs

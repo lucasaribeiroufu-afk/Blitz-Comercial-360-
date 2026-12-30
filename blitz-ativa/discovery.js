@@ -21,6 +21,12 @@ export function discoveryPlan(input) {
   const social = {purpose:'social', query:`${input.query} (site:instagram.com OR site:facebook.com OR site:tiktok.com OR site:youtube.com)`};
   const competitors = {purpose:'competitors', query:input.query};
 
+  if(input.focus==='commercial_prospects'){
+    const core=semanticCore(input.query)||input.query;
+    const product=[core,region].filter(Boolean).join(' ');
+    return [{purpose:'commercial_catalog',query:product+' (distribuidora OR atacado OR loja)'},
+      companyDemand,...applicationQueries(input)].filter((v,i,a)=>a.findIndex(x=>x.query===v.query)===i);
+  }
   const plans = {
     b2b:[companyDemand,regional,competitors,social],
     b2c:[consumerDemand,social,regional,{purpose:'experiences', query:`${input.query} (site:reclameaqui.com.br OR "usei e gostei" OR "não funcionou")`}],

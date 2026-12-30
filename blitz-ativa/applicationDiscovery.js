@@ -1,6 +1,7 @@
 import {normalize} from '../src/server/verifiedSearch.js';
 // Application hypotheses, never a claim that a company buys the requested product.
 const families=[
+ [/gel (?:para )?massag(?:em|ens)|gel (?:para )?massoterapia/,['clinica de fisioterapia','clinica de estetica','massoterapia','massagem terapeutica','distribuidora de produtos de fisioterapia']],
  [/sulfato de aluminio|policlorureto de aluminio|hipoclorito de sodio/,['estacao de tratamento de agua','estacao de tratamento de efluentes','tratamento de esgoto','tratamento de agua','tratamento de efluentes','saneamento basico']],
  [/antiderrapante/,['sala de ordenha','compost barn','frigorifico','granja de suinos','seguranca do trabalho']],
  [/tinta termica|tinta termorrefletiva|tinta impermeabilizante/,['impermeabilizacao de telhados','coberturas industriais','galpoes industriais','manutencao predial']],

@@ -41,7 +41,7 @@ function openStatus(id,name,allowed){
 const date=s=>Date.parse(typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(s)?s+'-03:00':s);
 const day=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(ms)).replaceAll('-','');
 const ufs=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
-function input(body){
+export function productRadarInput(body){
  const product=typeof body?.query==='string'?body.query.trim():'';
  const location=typeof body?.location==='string'?body.location.trim():'';
  if(!product||product.length>120||!/[\p{L}]/u.test(product)||!/^[\p{L}\p{N} .,/()%-]+$/u.test(product))throw new RangeError('Informe apenas o produto.');
@@ -58,7 +58,7 @@ async function boundedJson(response){
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs=24000,clock=Date.now}={}){
- const {product,location,city,uf}=input(body);
+ const {product,location,city,uf}=productRadarInput(body);
  if(!Number.isFinite(now)||!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>24000)throw new RangeError('Invalid budget');
  const start=clock(),deadline=start+budgetMs;
  const reports={source:'PNCP',status:'limited',requests:0,notices:0,items:0,failures:0,excludedStatuses:0,reason:null};
