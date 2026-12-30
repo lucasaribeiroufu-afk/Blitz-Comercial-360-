@@ -3,6 +3,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import {publicIp} from '../src/server/verifiedSearch.js';
 import {canonicalUrl} from './config.js';
+import {decodeHttpBody} from './decodeHttp.js';
 
 export const userAgent = 'BlitzAtiva/0.1';
 export function rawRead(raw, {timeout = 8000, maxBytes = 1500000, authorization, allowPdf = false} = {}) {
@@ -33,7 +34,12 @@ export function rawRead(raw, {timeout = 8000, maxBytes = 1500000, authorization,
         chunks.push(chunk);
       });
       response.on('error', reject);
-      response.on('end', () => resolve({status:200, headers:response.headers, body:pdf?Buffer.concat(chunks):Buffer.concat(chunks).toString('utf8'), ...(pdf?{format:'pdf'}:{})}));
+      response.on('end', () => {
+        try {
+          const buffer=Buffer.concat(chunks);
+          resolve({status:200, headers:response.headers, body:pdf?buffer:decodeHttpBody(buffer,response.headers['content-type']), ...(pdf?{format:'pdf'}:{})});
+        } catch(error) { reject(error); }
+      });
     });
     const timer = setTimeout(() => request.destroy(Error('Tempo limite da fonte.')), timeout);
     request.on('error', reject);

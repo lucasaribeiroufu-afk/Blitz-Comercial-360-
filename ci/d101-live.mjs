@@ -11,5 +11,6 @@ try{
  const r=await fetch('http://127.0.0.1:'+server.address().port+'/api/demand-radar',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer synthetic-probe-only'},signal:AbortSignal.timeout(30000),body:JSON.stringify({action:'product-radar-v1',query:'gel para massagem 5 kg',location:'Brasil',sourceUrls:['https://www.bandeiranteatacadista.com.br/material-de-limpeza/higiene-pessoal/gel-para-massagem-corporal-neutro-only-5l-start','https://www.hbfisiostore.com.br/fisioterapia/gel-para-contato-e-cremes']})});
  if(!r.ok)throw Error('Product route HTTP '+r.status);
  const data=await r.json(),{candidates,...publicDemand}=data.publicDemand;
+ if(data.commercial.catalogReferences.some(r=>r.title.includes('\uFFFD')))throw Error('Invalid decoded catalog title');
  console.log(JSON.stringify({probe:'protected_http_synthetic_auth_real_public_sources',product:data.product,elapsedMs:data.elapsedMs,http:r.status,publicDemand:{...publicDemand,candidateCount:candidates.length},commercial:data.commercial,quoteCounts:data.voluntaryQuotes.counts,commercialReady:false}));
 }finally{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}

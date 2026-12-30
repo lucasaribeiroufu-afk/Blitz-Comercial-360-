@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {commercialProductRadar,combinedProductRadar} from '../src/server/commercialProductRadar.js';
 import {crawl} from '../blitz-ativa/crawler.js';
-import {discoveryPlan} from '../blitz-ativa/discovery.js';
+import {discover,discoveryPlan} from '../blitz-ativa/discovery.js';
 const query='gel para massagem 5 kg',body={query,location:'Brasil'};
 const url='https://commercial-fixture.example-domain.com/catalogo';
 const website='https://commercial-fixture.example-domain.com/';
@@ -17,3 +17,27 @@ test('robots denial and irrelevant page yield no prospects',async()=>{const b={.
 test('invalid URLs fail before dispatch to both network paths',async()=>{for(const sourceUrls of [['https://127.0.0.1/'],['https://facebook.com/user'],['https://public.example/'],['https://example-domain.com/?token=abc'],[url,url,url,url]])await assert.rejects(combinedProductRadar({...body,sourceUrls},{publicSearch:()=>assert.fail('public network'),commercialSearch:()=>assert.fail('commercial network')}),RangeError)});
 test('document without matching organization remains catalog reference, not invented company',async()=>{const r=await commercialProductRadar({...body,sourceUrls:[url]},deps(html('Gel para massagem 5 kg','',{'@type':'Organization',name:'Outra entidade',url:'https://other.example-domain.com/'})));assert.equal(r.catalogReferences.length,1);assert.equal(r.prospects.length,0)});
 test('explicit organization signal separated from PF, no personal data returned',async()=>{const fetchedAt=new Date().toISOString(), intent='Precisamos comprar gel para massagem 5 kg';const record={key:'x',recordType:'purchase_mention',entityType:'pj',entityTypeBasis:'declared_source_type',name:'Organização sintética',intent,publishedAt:fetchedAt,evidence:{intent:{sourceUrl:url}}};const r=await commercialProductRadar({...body,sourceUrls:[url]},{env:{},crawlPages:async()=>({documents:[{url,title:'Pedido empresarial',body:intent,fetchedAt}],pages:[{status:'collected'}],pending:[],records:[record,{...record,key:'y',name:'Pessoa sintética',entityType:'pf'}]})});assert.equal(r.purchaseSignals.length,1);assert.equal(r.purchaseSignals[0].name,record.name);assert.equal(JSON.stringify(r).includes('Pessoa sintética'),false);assert.equal(r.purchaseSignals[0].purchaseConfirmed,false)});
+
+test('configured automatic discovery passes indexed URLs through original-source crawler, never as buyer proofs',async()=>{
+ const reads=[];
+ const result=await commercialProductRadar(body,{
+  env:{BLITZ_ATIVA_SEARXNG_AUTH_TOKEN:'synthetic-fixture'},
+  discoverPages:(opts,settings)=>discover(opts,{...settings,delayMs:0,read:async(u,o)=>{
+   reads.push(u);
+   const address=new URL(u);
+   assert.equal(address.hostname,'blitz-searxng.onrender.com');
+   assert.equal(address.pathname,'/search');
+   assert.match(address.searchParams.get('q'),/gel/i);
+   assert.equal(o.authorization,'Bearer synthetic-fixture');
+   return {status:200,body:JSON.stringify({results:[{url,title:'Distribuidora de gel para massagem 5 kg',content:'Gel para massagem para compra profissional'}],unresponsive_engines:[]})};
+  }}),
+  crawlPages:deps(html('Gel para massagem 5 kg')).crawlPages
+ });
+ assert.equal(reads.length,2);
+ assert.equal(result.discovery.source,'SearXNG');
+ assert.equal(result.discovery.discovered,1);
+ assert.equal(result.pages.observed,1);
+ assert.equal(result.prospects.length,1);
+ assert.equal(result.purchaseSignals.length,0);
+ assert.equal(result.prospects[0].purchaseConfirmed,false);
+});
