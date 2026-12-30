@@ -1,0 +1,5 @@
+# D95 single-document authentication candidate
+Only for demo-blitz-d95 in loopback emulators. No deployment, no deployment credential, no production app.
+Candidate restricts a password-authenticated exact UID to d95_probe/synthetic, denies list and all other paths, rejects extraneous data, only permits revision 0 -> 1, and expires within 15 minutes. Deletion is limited to the synthetic marker and revision 0/1.
+The generator accepts a validated UID and deadline; generated files are local-only. Never publish an emulator UID. The currently published cloud rules remain deny-all. Firebase ID tokens exercise rules; privileged IAM credentials do not.
+Cloud acceptance remains a separate gated operation: metadata D92 read-only verification, a safe executor with temporary identity, verify initial empty state, exact short expiry and prior deny-all rules, create / read / transact / deny / delete, restore deny-all, remove synthetic user and disable temporary provider, confirm D94 again. No secrets in GitHub, no paid upgrade, no real customer data. Stop if any prerequisite or rollback capability is missing.

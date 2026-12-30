@@ -91,3 +91,32 @@ jobs:
           D94_PROBE: STAGING-UNAUTH-GET-ONLY
           D94_FIREBASE_PROJECT: blitz-quote-staging
         run: node ci/d94-live-denial.mjs
+  firebase-d95-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CI: 'true'
+      D95_EMULATOR_ONLY: '1'
+      GCLOUD_PROJECT: demo-blitz-d95
+      FIREBASE_CLI_DISABLE_TELEMETRY: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: npm ci
+      - run: node --test ci/d95-rule-candidate.test.mjs
+      - run: node ci/d95-rule-candidate.mjs
+      - name: Single-document synthetic fixture acceptance (emulator only)
+        run: >-
+          npx --yes --package=firebase-tools@16.0.1 firebase
+          --project demo-blitz-d95 --config .d95.firebase.json
+          emulators:exec --only auth,firestore
+          "node --test ci/d95-firebase-emulator.test.mjs"
