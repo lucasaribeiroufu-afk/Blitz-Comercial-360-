@@ -41,3 +41,17 @@ test('configured automatic discovery passes indexed URLs through original-source
  assert.equal(result.purchaseSignals.length,0);
  assert.equal(result.prospects[0].purchaseConfirmed,false);
 });
+
+test('server-only regional directory discovers a URL without input URLs or the shared SearXNG',async()=>{
+ const {createRegionalPlaceIndex}=await import('../src/server/regionalPlaceIndex.js');
+ const local={query,location:'Uberlândia - MG'};
+ const regionalIndex=createRegionalPlaceIndex({release:'2026-12-16.0',region:local.location,observedAt:new Date().toISOString(),rows:[
+   {id:'fixture',name:'Distribuidora sintética',category:'medical_supply',confidence:.95,operatingStatus:'open',websites:[website]}
+ ]});
+ const r=await commercialProductRadar(local,{...deps(html('Gel para massagem 5 kg')),regionalIndex,discoverPages:()=>assert.fail('Shared index')});
+ assert.equal(r.discovery.source,'Overture Maps Places');
+ assert.equal(r.directoryReferences.length,1);
+ assert.equal(r.pages.observed,1);
+ assert.equal(r.prospects.length,1);
+ assert.equal(r.prospects[0].purchaseConfirmed,false);
+});

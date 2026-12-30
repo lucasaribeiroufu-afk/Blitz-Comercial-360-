@@ -31,3 +31,17 @@ jobs:
         env:
           D101_PUBLIC_PROBE: PNCP_READ_ONLY
         run: node ci/d101-live.mjs
+      - name: One-shot regional open directory experiment
+        if: contains(github.event.head_commit.message, '[regional-index-probe]')
+        env:
+          D101_REGIONAL_PROBE: ONE_SHOT_PUBLIC
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          python3 -m venv "$dir/venv"
+          "$dir/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: pyarrow==27.0.0
+          "$dir/venv/bin/python" ci/test_regional_index.py
+          timeout 120 "$dir/venv/bin/python" ci/regional-index.py "$dir/snapshot.json"
+          node ci/d101-regional-live.mjs "$dir/snapshot.json"

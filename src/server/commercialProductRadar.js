@@ -25,7 +25,7 @@ function manualSources(value){
 }
 const commerce=/\b(?:loja|atacadista|distribuidora|comprar|carrinho|vendas|revenda|estoque)\b/;
 const EMPTY=()=>({status:'unavailable',discovery:{status:'not_configured',source:null,queries:0,discovered:0},pages:{observed:0,blocked:0,failed:0,pending:0},prospects:[],catalogReferences:[],purchaseSignals:[],contactAuthorized:false,purchaseConfirmed:false,truncated:true});
-export async function commercialProductRadar(body,{discoverPages=discover,crawlPages=crawl,env=process.env,deadline=Date.now()+23000,manual=manualSources(body?.sourceUrls)}={}){
+export async function commercialProductRadar(body,{discoverPages=discover,crawlPages=crawl,regionalIndex=null,env=process.env,deadline=Date.now()+23000,manual=manualSources(body?.sourceUrls)}={}){
   const {product,location}=productRadarInput(body);
   const core=semanticCore(product)||product;
   const options={...config({query:core,location,audience:'both',discover:true,maxPages:3,maxAgeDays:30}),focus:'commercial_prospects',maxDepth:0};
@@ -36,7 +36,15 @@ export async function commercialProductRadar(body,{discoverPages=discover,crawlP
   const approvedOrigin=new URL(infrastructure.searxUrl).origin;
   let configured=false;
   try{configured=!!token&&new URL(env.BLITZ_ATIVA_SEARXNG_URL||infrastructure.searxUrl).origin===approvedOrigin;}catch{}
-  if(configured&&!manual.length){
+  if(regionalIndex&&!manual.length){
+    // Server dependency only, not selectable in a client request or by an environment flag.
+    try{
+      const d=await regionalIndex(options);
+      result.discovery={source:d.source,status:d.status,queries:d.queries,discovered:d.discovered,release:d.release,region:d.region,attribution:d.attribution,observedAt:d.observedAt};
+      result.directoryReferences=(d.directory||[]).filter(r=>{try{sourceUrl(r.website);return true;}catch{return false;}});
+      if(d.status==='limited')for(const u of d.sources){try{const l=sourceUrl(u);if(!links.includes(l)&&links.length<3)links.push(l);}catch{}}
+    }catch{result.discovery={source:'Overture Maps Places',status:'unavailable',queries:0,discovered:0};}
+  }else if(configured&&!manual.length){
     try{
       const d=await discoverPages(options,{searxUrl:approvedOrigin,authToken:token,maxQueries:2,concurrency:1,delayMs:1100,deadline:Math.min(deadline-6000,Date.now()+12000)});
       result.discovery={source:'SearXNG',status:d.blocked?'blocked':d.reports.some(r=>r.status==='failed')?'partial':d.reports.some(r=>['collected','limited'].includes(r.status))?'limited':'unavailable',queries:d.reports.filter(r=>Number.isInteger(r.position)).length,discovered:d.sources.length};
