@@ -1,0 +1,28 @@
+name: D101 isolated product radar
+on:
+  push:
+    branches: [d101-product-radar-staging]
+permissions:
+  contents: read
+concurrency:
+  group: d101-radar-staging
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'lucasaribeiroufu-afk/Blitz-Comercial-360-' && github.ref == 'refs/heads/d101-product-radar-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683d
+        with:
+          persist-credentials: false
+      - name: Validate deployment guard
+        run: node -e "const c=require('./vercel.json'); if(c.git.deploymentEnabled['d101-product-radar-staging']!==false || c.git.deploymentEnabled['d90-quote-origin-staging']!==false) process.exit(1)"
+      - run: node --test ci/d101-product-radar.test.mjs
+      - name: Probe official public API once per product, stop on failure
+        env:
+          D101_PUBLIC_PROBE: PNCP_READ_ONLY
+        run: node ci/d101-live.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run build

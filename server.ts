@@ -10,6 +10,8 @@ import { makeHandler, searchBusinesses, searchBuyers, extractWebsite, cnpjLookup
 import { auditContactVeracity } from './src/utils/contactVeracityAuditor';
 import {socialRadar,startSocialRadar} from './src/server/socialRadar.js';
 import {startBuyerRadar} from './src/server/buyerRadar.js';
+import {productRadar,productRadarEnabled} from './src/server/productRadar.js';
+import {SearchError as ProductRadarError} from './src/server/verifiedSearch.js';
 import {sourceStatus} from './src/server/sourceStatus.js';
 dotenv.config();
 async function startServer() {
@@ -22,8 +24,13 @@ async function startServer() {
   app.get('/api/health', (_req,res) => res.json({status:'ok',mode:'evidence-only'}));
   app.post(['/api/deep-search','/api/ai/deep-search'], protectedHandler(searchBusinesses));
   app.post(['/api/b2c-search','/api/b2c-multifactor-search'], protectedHandler(startBuyerRadar));
-  app.post('/api/demand-radar', protectedHandler((body, deps) =>
-    startBuyerRadar({...body, includeMarketplaces: false}, {...deps, freeOnly: true})));
+  app.post('/api/demand-radar', protectedHandler((body, deps) => {
+    if(body.action==='product-radar-v1'){
+      if(!productRadarEnabled())throw new ProductRadarError('Radar D101 restrito à homologação.',403);
+      return productRadar(body);
+    }
+    return startBuyerRadar({...body, includeMarketplaces: false}, {...deps, freeOnly: true});
+  }));
   app.post('/api/social-radar',protectedHandler(socialRadar));
   app.get('/api/source-status',(_req,res) => res.json(sourceStatus()));
   app.post('/api/extract-url', protectedHandler(extractWebsite));
