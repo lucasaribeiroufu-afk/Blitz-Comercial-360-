@@ -2,7 +2,7 @@ import {useState,type FormEvent} from 'react';
 import {apiHeaders} from '../services/apiAuth';
 type Offer={id:string;product:string;active:boolean};
 type Candidate={sourceUrl:string;itemNumber:number;organization:string;description:string;location:string;proposalDeadline:string;observedAt:string};
-type Result={product:string;location:string;elapsedMs:number;publicDemand:{status:string;requests:number;notices:number;items:number;failures:number;candidates:Candidate[]};voluntaryQuotes:{counts:null}};
+type Result={product:string;location:string;elapsedMs:number;publicDemand:{status:string;requests:number;notices:number;items:number;failures:number;excludedStatuses:number;candidates:Candidate[]};voluntaryQuotes:{counts:null}};
 const input='w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2.5 text-white';
 const normalized=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 export function ProductRadarPanel({offers}:{offers:Offer[]}){
@@ -20,7 +20,7 @@ export function ProductRadarPanel({offers}:{offers:Offer[]}){
  <label className="text-sm text-zinc-300">Região<input required value={location} disabled={busy} onChange={e=>{setLocation(e.target.value);setResult(null)}} className={input} placeholder="Brasil ou Cidade - UF"/></label>
  <button disabled={busy} className="text-teal-300 text-left">{busy?'Consultando PNCP…':'Buscar demanda pública'}</button></form>
  {error&&<p role="alert" className="text-amber-300 text-sm">{error}</p>}
- {selected&&<div aria-live="polite" className="space-y-2"><p className="text-sm text-zinc-400">PNCP: {selected.publicDemand.status==='unavailable'?'Indisponível':selected.publicDemand.status==='partial'?'Resposta parcial':'Amostra limitada'} · {selected.publicDemand.notices} editais observados · {selected.publicDemand.items} itens · {Math.round(selected.elapsedMs/1000)} s · {selected.publicDemand.failures} falhas</p>
+ {selected&&<div aria-live="polite" className="space-y-2"><p className="text-sm text-zinc-400">PNCP: {selected.publicDemand.status==='unavailable'?'Indisponível':selected.publicDemand.status==='partial'?'Resposta parcial':'Amostra limitada'} · {selected.publicDemand.notices} editais observados · {selected.publicDemand.items} itens · {Math.round(selected.elapsedMs/1000)} s · {selected.publicDemand.failures} falhas · {selected.publicDemand.excludedStatuses} excluídos por situação</p>
  <p className="text-sm text-zinc-300">{selected.publicDemand.candidates.length} candidatos institucionais para revisão técnica. Não são compras confirmadas.</p>
  {selected.publicDemand.candidates.map(c=><article key={c.sourceUrl+':'+c.itemNumber} className="border-t border-zinc-800 pt-2 text-sm"><p className="font-semibold text-white">{c.organization}</p><p className="text-zinc-300">{c.description}</p><p className="text-xs text-zinc-400">{c.location} · Item {c.itemNumber} · Prazo {new Date(c.proposalDeadline).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p><a href={c.sourceUrl} target="_blank" rel="noreferrer" className="underline text-teal-300">Conferir edital original</a></article>)}</div>}
  <div className="border-t border-zinc-800 pt-3"><h3 className="text-sm font-semibold text-white">Pedidos voluntários de PF e PJ</h3><p className="text-xs text-zinc-400">As ofertas próprias abaixo recebem pedidos voluntários. Esta busca não consulta a base de pedidos, nem identifica pesquisas anônimas.</p>

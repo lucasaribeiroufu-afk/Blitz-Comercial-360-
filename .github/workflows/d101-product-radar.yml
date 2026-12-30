@@ -11,18 +11,23 @@ jobs:
   verify:
     if: github.repository == 'lucasaribeiroufu-afk/Blitz-Comercial-360-' && github.ref == 'refs/heads/d101-product-radar-staging'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683d
         with:
           persist-credentials: false
-      - name: Validate deployment guard
-        run: node -e "const c=require('./vercel.json'); if(c.git.deploymentEnabled['d101-product-radar-staging']!==false || c.git.deploymentEnabled['d90-quote-origin-staging']!==false) process.exit(1)"
-      - run: node --test ci/d101-product-radar.test.mjs
-      - name: Probe official public API once per product, stop on failure
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate both Vercel deployment guards
+        run: node -e "for(const file of ['./vercel.json','./worker/vercel.json']){const c=require(file);for(const branch of ['d101-product-radar-staging','d90-quote-origin-staging']){if(c.git.deploymentEnabled[branch]!==false)process.exit(1)}}"
+      - run: node --test ci/d101-product-radar.test.mjs ci/consolidation-audit.test.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: npm run ativa:test
+      - run: npm run lint
+      - run: npm run build
+      - name: Probe the FISIOGEL product via official public API
         env:
           D101_PUBLIC_PROBE: PNCP_READ_ONLY
         run: node ci/d101-live.mjs
-      - run: npm ci --ignore-scripts
-      - run: npm run lint
-      - run: npm run build

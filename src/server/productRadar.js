@@ -2,23 +2,44 @@
 // first-party PF/PJ requests remain in the existing owner-scoped quote intake.
 const ORIGIN='https://pncp.gov.br';
 const fold=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-const words=s=>fold(s).match(/[a-z]+|\d+(?:[.,]\d+)?/g)||[];
+// Normalize only unambiguous product synonyms and physical units; no inferred indications.
 const stop=new Set(['de','da','do','das','dos','para','em','com','e']);
-const terms=s=>words(s).filter(w=>!stop.has(w));
-const percentages=s=>[...String(s).matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map(m=>Number(m[1].replace(',','.')));
-const measures=s=>[...fold(s).matchAll(/(\d+(?:[.,]\d+)?)\s*(ml|l|kg|g|litros?|mililitros?)(?![a-z])/g)].map(m=>Number(m[1].replace(',','.'))+' '+({litro:'l',litros:'l',mililitro:'ml',mililitros:'ml'}[m[2]]||m[2]));
+const aliases=new Map([['massagens','massagem'],['massoterapia','massagem'],['massoterapias','massagem']]);
+const unitFactors={kg:['mass',1000],quilo:['mass',1000],quilos:['mass',1000],quilograma:['mass',1000],quilogramas:['mass',1000],g:['mass',1],grama:['mass',1],gramas:['mass',1],mg:['mass',0.001],l:['volume',1000],litro:['volume',1000],litros:['volume',1000],ml:['volume',1],mililitro:['volume',1],mililitros:['volume',1]};
+const numberPattern=String.raw`(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)`;
+const measurePattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*(quilogramas?|quilos?|kg|gramas?|mg|g|mililitros?|ml|litros?|l)(?![a-z0-9])`;
+const percentPattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*%`;
+const ptNumber=s=>Number(s.includes(',')?s.replaceAll('.','').replace(',','.'): /^\d{1,3}(?:\.\d{3})+$/.test(s)?s.replaceAll('.',''):s);
+function signature(value){
+ const raw=fold(value), measures=[], percentages=[];
+ let lexical=raw.replace(new RegExp(measurePattern,'g'),(_,n,u)=>{
+  const [dimension,factor]=unitFactors[u];measures.push(dimension+':'+(ptNumber(n)*factor).toPrecision(12));return ' ';
+ }).replace(new RegExp(percentPattern,'g'),(_,n)=>{percentages.push(ptNumber(n));return ' ';});
+ const terms=(lexical.match(/[a-z]+|\d+(?:[.,]\d+)?/g)||[]).filter(w=>!stop.has(w)).map(w=>aliases.get(w)||w);
+ return {raw,terms,measures,percentages};
+}
+const terms=s=>signature(s).terms;
+const sameTerm=(a,b)=>a===b||(!/\d/.test(a)&&!/\d/.test(b)&&(a+'s'===b||b+'s'===a));
+const equivalent=(expected,seen)=>!expected.length||(expected.every(x=>seen.includes(x))&&seen.every(x=>expected.includes(x)));
+function incompatibleContext(wanted,raw){
+ if(/\b(?:sem\s+venda|nao\s+comercializavel|amostra\s+gratis|exclusiv[oa]\s+para\s+demonstracao)\b/.test(raw))return true;
+ const denial=/\b(?:nao\s+(?:(?:e|esta|foi)\s+)?(?:indicad[oa]s?|recomendad[oa]s?|adequad[oa]s?|destinad[oa]s?|permitid[oa]s?|utilizad[oa]s?|utilizar|usar)|proibid[oa]s?|inadequad[oa]s?)\s+(?:para|em|a)\s+([^.;,\n]{1,90})/g;
+ return [...raw.matchAll(denial)].some(m=>terms(m[1]).some(t=>wanted.some(w=>sameTerm(w,t))));
+}
 export function compatibleProduct(query,description){
- const wanted=terms(query), got=new Set(terms(description));
- if(!wanted.length||!wanted.every(w=>got.has(w)||(!/\d/.test(w)&&(got.has(w+'s')||w.endsWith('s')&&got.has(w.slice(0,-1))))))return false;
- for(const extract of [percentages,measures]){
-  const expected=extract(query),seen=extract(description);
-  if(expected.length&&(!expected.every(x=>seen.includes(x))||seen.some(x=>!expected.includes(x))))return false;
- }
- return true;
+ const wanted=signature(query),got=signature(description);
+ if(!wanted.terms.length||!wanted.terms.every(w=>got.terms.some(t=>sameTerm(w,t)))||incompatibleContext(wanted.terms,got.raw))return false;
+ return equivalent(wanted.measures,got.measures)&&equivalent(wanted.percentages,got.percentages);
+}
+// PNCP official domain tables: published contracting and in-progress item = code 1.
+// A recognized name may stand in for a missing ID; unequal/unknown ID or name is inconclusive.
+function openStatus(id,name,allowed){
+ if(name!==undefined&&name!==null&&typeof name!=='string')return false;
+ const hasId=id!==undefined&&id!==null,hasName=typeof name==='string'&&name.trim()!=='';
+ return (hasId||hasName)&&(!hasId||id===1||id==='1')&&(!hasName||allowed.includes(fold(name).trim()));
 }
 const date=s=>Date.parse(typeof s==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(s)?s+'-03:00':s);
 const day=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(ms)).replaceAll('-','');
-const closed=s=>/cancelad|anulad|revogad|suspens|encerrad|homologad|fracassad|desert/i.test(String(s??''));
 const ufs=new Set('AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' '));
 function input(body){
  const product=typeof body?.query==='string'?body.query.trim():'';
@@ -40,7 +61,7 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
  const {product,location,city,uf}=input(body);
  if(!Number.isFinite(now)||!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>24000)throw new RangeError('Invalid budget');
  const start=clock(),deadline=start+budgetMs;
- const reports={source:'PNCP',status:'limited',requests:0,notices:0,items:0,failures:0,reason:null};
+ const reports={source:'PNCP',status:'limited',requests:0,notices:0,items:0,failures:0,excludedStatuses:0,reason:null};
  const candidates=[],seen=new Set();
  async function get(path){
   if(clock()>=deadline||reports.requests>=7)throw Error('budget');
@@ -62,8 +83,9 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
   const filtered=notices.flatMap(n=>{
    const id=/^(\d{14})-1-(\d{1,9})\/(\d{4})$/.exec(n?.numeroControlePNCP||'');
    const p=date(n?.dataPublicacaoPncp),o=date(n?.dataAberturaProposta),e=date(n?.dataEncerramentoProposta);
-   if(!id||!Number(id[2])||!n.orgaoEntidade?.razaoSocial||closed(n.situacaoCompraNome)||!(p<=now&&o<=now&&e>now&&p<=e)||city&&fold(n.unidadeOrgao?.municipioNome)!==city||uf&&n.unidadeOrgao?.ufSigla!==uf)return [];
-   const title=new Set(terms(n.objetoCompra));return [{n,id,p,e,score:terms(product).filter(w=>title.has(w)).length}];
+   if(!id||!Number(id[2])||!n.orgaoEntidade?.razaoSocial||!(p<=now&&o<=now&&e>now&&p<=e)||city&&fold(n.unidadeOrgao?.municipioNome)!==city||uf&&n.unidadeOrgao?.ufSigla!==uf)return [];
+   if(!openStatus(n.situacaoCompraId,n.situacaoCompraNome,['divulgada','divulgada no pncp'])){reports.excludedStatuses++;return [];}
+   const title=terms(n.objetoCompra);return [{n,id,p,e,score:terms(product).filter(w=>title.some(t=>sameTerm(w,t))).length}];
   });
   const shortlist=[...filtered.filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,4),...filtered.filter(x=>x.score===0).slice(0,2)];
   for(const {n,id,p,e} of shortlist){
@@ -76,7 +98,8 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
     reports.items+=items.length;
     const keys=new Set();
     for(const item of items){
-     if(!Number.isSafeInteger(item?.numeroItem)||item.numeroItem<1||keys.has(item.numeroItem)||closed(item.situacaoCompraItemNome)||typeof item.descricao!=='string')continue;
+     if(!Number.isSafeInteger(item?.numeroItem)||item.numeroItem<1||keys.has(item.numeroItem)||typeof item.descricao!=='string')continue;
+     if(!openStatus(item.situacaoCompraItemId,item.situacaoCompraItemNome,['em andamento'])){reports.excludedStatuses++;continue;}
      const desc=item.descricao+(typeof item.informacaoComplementar==='string'?' '+item.informacaoComplementar:'');
      if(!compatibleProduct(product,desc))continue;
      keys.add(item.numeroItem);
@@ -89,5 +112,5 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
  return {product,location,publicDemand:{...reports,candidates:candidates.slice(0,30),truncated:true},voluntaryQuotes:{status:'existing_owner_quote_intake',counts:null,reason:'No first-party quote database read in this request'},elapsedMs:Math.max(0,clock()-start),observedAt:new Date(now).toISOString(),commercialReady:false,contactAuthorized:false};
 }
 export function productRadarEnabled(env=process.env){
- return env.BLITZ_D101_RADAR_ENABLED==='1'&&env.VERCEL_ENV==='preview'&&env.BLITZ_QUOTE_ENVIRONMENT==='staging';
+ return env.BLITZ_D101_RADAR_ENABLED==='1'&&env.VERCEL_ENV==='preview'&&env.BLITZ_QUOTE_ENVIRONMENT==='staging'&&env.VERCEL_GIT_COMMIT_REF==='d101-product-radar-staging';
 }
