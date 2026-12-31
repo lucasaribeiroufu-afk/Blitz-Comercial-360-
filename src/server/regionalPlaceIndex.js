@@ -3,9 +3,10 @@
 import {isIP} from 'node:net';
 const RELEASE='2026-12-16.0';
 const REGION='Uberlândia - MG';
-const RANK=new Map([['medical_supply',0],['beauty_product_supplier',1],['pharmaceutical_products_wholesaler',2],['cosmetic_and_beauty_supplies',3]]);
+const RANK=new Map([['medical_supply',0],['beauty_product_supplier',1],['pharmaceutical_products_wholesaler',2],['cosmetic_and_beauty_supplies',3],['physical_therapy',4],['massage_therapy',5]]);
 const norm=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
 const SOURCE='Overture Maps Places';
+const FACILITY=new Set(['physical_therapy','massage_therapy']);
 const ATTRIBUTION='https://docs.overturemaps.org/attribution/';
 function businessSite(value){
   if(typeof value!=='string'||value.length>500)return null;
@@ -29,8 +30,10 @@ export function createRegionalPlaceIndex(snapshot){
     if(!/\bgel (?:para |de )?(?:massag(?:em|ens)|massoterapia)\b/.test(norm(options.query)))return {...base,status:'unsupported_product'};
     const rows=snapshot.rows.filter(r=>r&&typeof r.id==='string'&&r.id.length<=120&&
       typeof r.name==='string'&&r.name.trim()&&r.name.length<=160&&RANK.has(r.category)&&
-      r.operatingStatus==='open'&&Number.isFinite(r.confidence)&&r.confidence>=0.6&&r.confidence<=1)
-      .sort((a,b)=>RANK.get(a.category)-RANK.get(b.category)||b.confidence-a.confidence||a.id.localeCompare(b.id));
+      (r.operatingStatus==='open'||r.operatingStatus===null)&&
+      (r.confidence===null||(Number.isFinite(r.confidence)&&r.confidence>=0.6&&r.confidence<=1))&&
+      (!FACILITY.has(r.category)||/\b(?:clinica|centro|instituto|studio|estudio|espaco|spa|fisio\w*)\b/.test(norm(r.name))))
+      .sort((a,b)=>RANK.get(a.category)-RANK.get(b.category)||(b.confidence??-1)-(a.confidence??-1)||a.id.localeCompare(b.id));
     const seen=new Set(),sites=new Set(),directory=[];
     for(const r of rows){
       if(seen.has(r.id))continue;
@@ -38,7 +41,8 @@ export function createRegionalPlaceIndex(snapshot){
       if(!website||sites.has(website))continue;
       seen.add(r.id);sites.add(website);
       directory.push({name:r.name,id:r.id,category:r.category,website,confidence:r.confidence,
-        status:'directory_only',purchaseConfirmed:false,contactAuthorized:false});
+        status:'directory_only',operatingStatus:r.operatingStatus??'unconfirmed',
+        role:FACILITY.has(r.category)?'potential_professional_user':'potential_reseller',purchaseConfirmed:false,contactAuthorized:false});
       if(directory.length===12)break;
     }
     return {...base,queries:1,discovered:directory.length, sources:directory.slice(0,3).map(r=>r.website),directory};

@@ -26,3 +26,15 @@ test('invalid or excessive snapshots fail before serving',()=>{
  assert.throws(()=>createRegionalPlaceIndex({...snapshot([place]),release:'wrong'}),RangeError);
  assert.throws(()=>createRegionalPlaceIndex(snapshot(Array(251).fill(place))),RangeError);
 });
+
+test('missing status or confidence is explicitly unconfirmed; named facilities only',async()=>{
+ const r=await createRegionalPlaceIndex(snapshot([
+  {...place,id:'unknown',operatingStatus:null,confidence:null},
+  {...place,id:'clinic',name:'Clínica sintética de fisioterapia',category:'physical_therapy',websites:['https://clinic-example-domain.com']},
+  {...place,id:'individual',name:'Pessoa fictícia',category:'massage_therapy',websites:['https://individual-example-domain.com']},
+ ]))(options);
+ assert.deepEqual(r.directory.map(x=>x.id),['unknown','clinic']);
+ assert.equal(r.directory[0].operatingStatus,'unconfirmed');
+ assert.equal(r.directory[1].role,'potential_professional_user');
+ assert.equal(r.directory[1].purchaseConfirmed,false);
+});

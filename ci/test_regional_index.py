@@ -14,11 +14,16 @@ class RegionalIndexTests(unittest.TestCase):
         valid={"id":"synthetic","names":{"primary":"Loja sintética"},"taxonomy":{"primary":"medical_supply"},
                "confidence":.9,"operating_status":"open","websites":["https://valid-example-domain.com"],"bbox":BBOX,
                "private_extra":"must not be projected"}
+        missing={**valid,"id":"unknown","operating_status":None}
         closed={**valid,"id":"closed","operating_status":"permanently_closed"}
         unrelated={**valid,"id":"other","taxonomy":{"primary":"animal_physical_therapy"}}
         outside={**valid,"id":"outside","bbox":{"xmin":0.,"xmax":0.,"ymin":0.,"ymax":0.}}
-        rows,truncated=index.project_places(ds.dataset(pa.Table.from_pylist([valid,closed,unrelated,outside])))
-        self.assertEqual([r["id"] for r in rows],["synthetic"])
+        rows,truncated=index.project_places(ds.dataset(pa.Table.from_pylist([valid,missing,closed,unrelated,outside])))
+        self.assertEqual([r["id"] for r in rows],["synthetic","unknown"])
+        self.assertIsNone(rows[1]["operatingStatus"])
+        stats=index.category_diagnostics(ds.dataset(pa.Table.from_pylist([valid,missing,closed,unrelated,outside])))
+        self.assertEqual(stats["rows"],4)
+        self.assertEqual(stats["selectedStatuses"],{"open":1,"missing":1,"permanently_closed":1})
         self.assertNotIn("private_extra",rows[0])
         self.assertFalse(truncated)
     def test_catalog_file_selection(self):
