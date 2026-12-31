@@ -3,7 +3,7 @@
 import {isIP} from 'node:net';
 const RELEASE='2026-12-16.0';
 const REGION='Uberlândia - MG';
-const RANK=new Map([['medical_supply',0],['beauty_product_supplier',1],['pharmaceutical_products_wholesaler',2],['cosmetic_and_beauty_supplies',3],['physical_therapy',4],['massage_therapy',5]]);
+const RANK=new Map([['medical_supply',0],['physical_therapy',1],['massage_therapy',2],['beauty_product_supplier',3],['pharmaceutical_products_wholesaler',4],['cosmetic_and_beauty_supplies',5]]);
 const norm=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
 const SOURCE='Overture Maps Places';
 const FACILITY=new Set(['physical_therapy','massage_therapy']);
@@ -12,10 +12,10 @@ function businessSite(value){
   if(typeof value!=='string'||value.length>500)return null;
   try{
     const u=new URL(value);
-    // Only a clean HTTPS website origin, not profile/account pages or URL parameters.
+    // Only a clean HTTPS website (preserve its original path), not known profile intermediaries or URL parameters.
     if(!['https:','http:'].includes(u.protocol)||u.username||u.password||u.port||u.search||u.hash||
-      !u.hostname.includes('.')||isIP(u.hostname.replace(/^\[|\]$/g,''))||/(?:\.local|\.internal|\.localhost|\.test|\.example)\.?$/i.test(u.hostname)||/(?:^|\.)(facebook\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|linkedin\.com|whatsapp\.com|wa\.me|linktr\.ee|google\.com|google\.com\.br|maps\.app\.goo\.gl|mercadolivre\.com\.br|shopee\.com\.br)$/i.test(u.hostname))return null;
-    u.protocol='https:';return u.origin+'/';
+      !u.hostname.includes('.')||isIP(u.hostname.replace(/^\[|\]$/g,''))||/(?:\.local|\.internal|\.localhost|\.test|\.example)\.?$/i.test(u.hostname)||/(?:^|\.)(facebook\.com|instagram\.com|tiktok\.com|youtube\.com|youtu\.be|linkedin\.com|whatsapp\.com|wa\.me|linktr\.ee|whatsbio\.link|vitta\.me|placeweb\.site|google\.com|google\.com\.br|maps\.app\.goo\.gl|mercadolivre\.com\.br|shopee\.com\.br)$/i.test(u.hostname))return null;
+    u.protocol='https:';return u.href;
   }catch{return null;}
 }
 export function createRegionalPlaceIndex(snapshot){
@@ -38,8 +38,8 @@ export function createRegionalPlaceIndex(snapshot){
     for(const r of rows){
       if(seen.has(r.id))continue;
       const website=(Array.isArray(r.websites)?r.websites:[]).map(businessSite).find(Boolean)||null;
-      if(!website||sites.has(website))continue;
-      seen.add(r.id);sites.add(website);
+      if(!website||sites.has(new URL(website).origin))continue;
+      seen.add(r.id);sites.add(new URL(website).origin);
       directory.push({name:r.name,id:r.id,category:r.category,website,confidence:r.confidence,
         status:'directory_only',operatingStatus:r.operatingStatus??'unconfirmed',
         role:FACILITY.has(r.category)?'potential_professional_user':'potential_reseller',purchaseConfirmed:false,contactAuthorized:false});

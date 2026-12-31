@@ -6,7 +6,7 @@ const snapshot=rows=>({release:'2026-12-16.0',region:'Uberlândia - MG',observed
 const options={query:'gel para massagem 5 kg',location:'Uberlândia - MG'};
 test('product and region select a storefront with source, not demand',async()=>{
  const r=await createRegionalPlaceIndex(snapshot([place]))(options);
- assert.equal(r.discovered,1);assert.equal(r.sources[0],'https://example-domain.com/');assert.equal(r.directory[0].purchaseConfirmed,false);assert.equal(r.directory[0].contactAuthorized,false);assert.match(r.attribution,/overturemaps/);
+ assert.equal(r.discovered,1);assert.equal(r.sources[0],'https://example-domain.com/catalogo');assert.equal(r.directory[0].purchaseConfirmed,false);assert.equal(r.directory[0].contactAuthorized,false);assert.match(r.attribution,/overturemaps/);
 });
 test('no unsupported region or product fallback',async()=>{
  const lookup=createRegionalPlaceIndex(snapshot([place]));
@@ -20,7 +20,7 @@ test('rejects closed, uncertain, unrelated, social and reserved sites; ranks and
  {...place,id:'duplicate',confidence:.7},{...place,id:'beauty',category:'beauty_product_supplier',confidence:.98,websites:['http://other-example-domain.com/catalogo']},place];
  const r=await createRegionalPlaceIndex(snapshot(rows))(options);
  assert.deepEqual(r.directory.map(x=>x.id),['fixture-id','beauty']);
- assert.deepEqual(r.sources,['https://example-domain.com/','https://other-example-domain.com/']);
+ assert.deepEqual(r.sources,['https://example-domain.com/catalogo','https://other-example-domain.com/catalogo']);
 });
 test('invalid or excessive snapshots fail before serving',()=>{
  assert.throws(()=>createRegionalPlaceIndex({...snapshot([place]),release:'wrong'}),RangeError);
@@ -37,4 +37,15 @@ test('missing status or confidence is explicitly unconfirmed; named facilities o
  assert.equal(r.directory[0].operatingStatus,'unconfirmed');
  assert.equal(r.directory[1].role,'potential_professional_user');
  assert.equal(r.directory[1].purchaseConfirmed,false);
+});
+
+test('prioritizes specialist establishments over general beauty retail and excludes observed profile intermediaries',async()=>{
+ const r=await createRegionalPlaceIndex(snapshot([
+  {...place,id:'bio',name:'Clínica Fisio',category:'physical_therapy',websites:['https://whatsbio.link/clinic']},
+  {...place,id:'retail',category:'beauty_product_supplier',confidence:.99,websites:['https://retail-example-domain.com/local']},
+  {...place,id:'clinic',name:'Clínica de Fisioterapia',category:'physical_therapy',confidence:.7,websites:['https://clinic-example-domain.com/uberlandia']},
+  {...place,id:'listing',name:'Clínica de Fisioterapia',category:'physical_therapy',websites:['https://test.placeweb.site/']},
+ ]))(options);
+ assert.deepEqual(r.directory.map(x=>x.id),['clinic','retail']);
+ assert.deepEqual(r.sources,['https://clinic-example-domain.com/uberlandia','https://retail-example-domain.com/local']);
 });

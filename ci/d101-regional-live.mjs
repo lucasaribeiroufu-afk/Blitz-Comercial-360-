@@ -22,6 +22,6 @@ try{
  if(c.discovery.source!=='Overture Maps Places'||c.contactAuthorized!==false||c.purchaseConfirmed!==false)throw Error('Unexpected search contract');
  console.log(JSON.stringify({probe:'autonomous_regional_index_real_snapshot_and_original_sites',http:r.status,product:data.product,location:data.location,
    elapsedMs:data.elapsedMs,indexBuildMs:snapshot.elapsedMs,indexRows:snapshot.rows.length,indexFiles:snapshot.files,discovery:c.discovery,
-   directory:c.directoryReferences??[],pages:c.pages,prospects:c.prospects,catalogReferences:c.catalogReferences,purchaseSignals:c.purchaseSignals,
+   directory:c.directoryReferences??[],pages:c.pages,pageChecks:c.pageChecks??[],prospects:c.prospects,catalogReferences:c.catalogReferences,purchaseSignals:c.purchaseSignals,
    publicCandidateCount:data.publicDemand.candidates.length,commercialReady:false,contactAuthorized:false}));
 }finally{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}

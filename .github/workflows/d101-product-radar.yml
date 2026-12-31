@@ -28,6 +28,7 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - name: Probe FISIOGEL through protected loopback HTTP and original public sources
+        if: ${{ !contains(github.event.head_commit.message, '[regional-index-probe]') }}
         env:
           D101_PUBLIC_PROBE: PNCP_READ_ONLY
         run: node ci/d101-live.mjs

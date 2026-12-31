@@ -42,7 +42,9 @@ export async function commercialProductRadar(body,{discoverPages=discover,crawlP
       const d=await regionalIndex(options);
       result.discovery={source:d.source,status:d.status,queries:d.queries,discovered:d.discovered,release:d.release,region:d.region,attribution:d.attribution,observedAt:d.observedAt};
       result.directoryReferences=(d.directory||[]).filter(r=>{try{sourceUrl(r.website);return true;}catch{return false;}});
-      if(d.status==='limited')for(const u of d.sources){try{const l=sourceUrl(u);if(!links.includes(l)&&links.length<3)links.push(l);}catch{}}
+      result.discovery.indexMatches=d.discovered;
+      result.discovery.discovered=result.directoryReferences.length;
+      if(d.status==='limited')for(const r of result.directoryReferences.slice(0,3)){const l=sourceUrl(r.website);if(!links.includes(l))links.push(l);}
     }catch{result.discovery={source:'Overture Maps Places',status:'unavailable',queries:0,discovered:0};}
   }else if(configured&&!manual.length){
     try{
@@ -56,6 +58,9 @@ export async function commercialProductRadar(body,{discoverPages=discover,crawlP
   try{c=await crawlPages({...options,sources:links},{deadline,delayMs:1100});}catch{return result;}
   const documents=new Map(c.documents.map(d=>[d.url,d]));
   result.pages={observed:c.pages.filter(p=>p.status==='collected').length,blocked:c.pages.filter(p=>p.status==='blocked').length,failed:c.pages.filter(p=>p.status==='failed').length,pending:c.pending.length};
+  if(regionalIndex){
+    result.pageChecks=c.pages.map(p=>({url:p.url,status:p.status,diagnostic:/^[a-z_]{1,60}$/.test(p.diagnostic||'')?p.diagnostic:'unknown'}));
+  }
   result.status=result.pages.observed?'limited':'unavailable';
   const catalogs=new Map();
   for(const d of documents.values()){
