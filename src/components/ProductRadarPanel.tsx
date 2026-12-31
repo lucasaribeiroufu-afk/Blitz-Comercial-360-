@@ -2,18 +2,25 @@ import {useState,type FormEvent} from 'react';
 import {apiHeaders} from '../services/apiAuth';
 type Offer={id:string;product:string;active:boolean};
 type Candidate={sourceUrl:string;itemNumber:number;organization:string;description:string;location:string;proposalDeadline:string;observedAt:string};
-type Commercial={status:string;discovery:{status:string;queries:number;discovered:number};pages:{observed:number;blocked:number;failed:number;pending:number};prospects:{name:string;sourceUrl:string;website:string;location:string;basis:string;compatibility:string;observedAt:string}[];catalogReferences:{title:string;sourceUrl:string;compatibility:string;observedAt:string}[];purchaseSignals:{name:string;sourceUrl:string;publishedAt:string}[]};
+type DirectoryReference={id:string;name:string;website:string;operatingStatus:string;status:string};
+type Commercial={directoryReferences?:DirectoryReference[];status:string;discovery:{status:string;queries:number;discovered:number};pages:{observed:number;blocked:number;failed:number;pending:number};prospects:{name:string;sourceUrl:string;website:string;location:string;basis:string;compatibility:string;observedAt:string}[];catalogReferences:{title:string;sourceUrl:string;compatibility:string;observedAt:string}[];purchaseSignals:{name:string;sourceUrl:string;publishedAt:string}[]};
 type Result={product:string;location:string;elapsedMs:number;publicDemand:{status:string;requests:number;notices:number;items:number;failures:number;excludedStatuses:number;candidates:Candidate[]};voluntaryQuotes:{counts:null};commercial?:Commercial};
 const input='w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2.5 text-white';
 const normalized=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 export function ProductRadarPanel({offers}:{offers:Offer[]}){
  const [query,setQuery]=useState(''),[location,setLocation]=useState('Brasil'),[sources,setSources]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<Result|null>(null);
- async function search(e:FormEvent){e.preventDefault();setBusy(true);setError('');setResult(null);
+ const [reviewIds,setReviewIds]=useState<string[]>([]),[reviewStatus,setReviewStatus]=useState('');
+ async function search(e:FormEvent){e.preventDefault();setBusy(true);setError('');setResult(null);setReviewIds([]);setReviewStatus('');
   try{const r=await fetch('/api/demand-radar',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({action:'product-radar-v1',query,location,sourceUrls:sources.split('\n').map(s=>s.trim()).filter(Boolean)}),signal:AbortSignal.timeout(30000)});const d=await r.json();if(!r.ok)throw Error(d.error||'Fonte indisponível');setResult(d);}
   catch(e){setError(e instanceof Error?e.message:'Fonte indisponível');}
   finally{setBusy(false);}
  }
- const selected=result&&result.product===query.trim()?result:null;
+ const selected=result&&result.product===query.trim()&&result.location===location.trim()?result:null;
+ async function review(){if(!selected||!reviewIds.length)return;setBusy(true);setError('');setReviewStatus('');
+  try{const r=await fetch('/api/demand-radar',{method:'POST',headers:await apiHeaders(),body:JSON.stringify({action:'regional-prospect-review-v1',query:selected.product,location:selected.location,selectedIds:reviewIds}),signal:AbortSignal.timeout(25000)});const d=await r.json();if(!r.ok||d.status!=='verified'||d.selected!==reviewIds.length||d.contactAuthorized!==false||d.purchaseConfirmed!==false)throw Error(d.error||'Transferência não confirmada');setReviewStatus('Sherlock confirmou: '+d.added+' novos, '+d.alreadyPresent+' já presentes. Nenhum contato autorizado.');}
+  catch(e){setError(e instanceof Error?e.message:'Transferência não confirmada');}finally{setBusy(false);}
+ }
+
  const eligible=offers.filter(o=>o.active&&normalized(o.product)===normalized(query)&&query.trim());
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-3">
  <h2 className="text-lg font-semibold text-white">Radar por produto · homologação</h2>
@@ -28,6 +35,9 @@ export function ProductRadarPanel({offers}:{offers:Offer[]}){
  {selected?.commercial&&<div className="border-t border-zinc-800 pt-3 space-y-2"><h3 className="font-semibold text-white">Prospecção comercial</h3>
  <p className="text-xs text-zinc-400">Busca: {selected.commercial.discovery.status==='not_configured'?'Credencial de busca não configurada':selected.commercial.discovery.status==='manual_sources'?'Fontes informadas para revisão':selected.commercial.discovery.status} · {selected.commercial.pages.observed} páginas observadas · {selected.commercial.pages.blocked} bloqueadas · {selected.commercial.pages.failed} falhas · {selected.commercial.pages.pending} pendentes.</p>
  <p className="text-sm text-zinc-300">{selected.commercial.prospects.length} organizações potenciais · {selected.commercial.catalogReferences.length} referências de catálogo · {selected.commercial.purchaseSignals.length} sinais empresariais para revisão. Nenhum comprova compra.</p>
+ {!!selected.commercial.directoryReferences?.length&&<div className="space-y-2 border-t border-zinc-800 pt-3"><p className="text-sm text-zinc-300">Referências regionais para revisão, não são compradores. Selecione estabelecimentos para encaminhar à fila privada.</p>
+ {selected.commercial.directoryReferences.map(p=><div key={p.id} className="text-sm flex items-start gap-2"><input type="checkbox" disabled={busy} checked={reviewIds.includes(p.id)} onChange={e=>setReviewIds(prev=>e.target.checked?[...prev,p.id]:prev.filter(id=>id!==p.id))}/><div><p className="text-white">{p.name}</p><a className="text-teal-300 underline" href={p.website} target="_blank" rel="noreferrer">Site de referência</a><p className="text-zinc-400">Situação: {p.operatingStatus==='open'?'informada como aberta':'não confirmada'}</p></div></div>)}
+ <button type="button" disabled={busy||!reviewIds.length} onClick={review} className="text-teal-300 disabled:opacity-50">Encaminhar selecionados ao Sherlock</button>{reviewStatus&&<p role="status" className="text-teal-300 text-sm">{reviewStatus}</p>}</div>}
  {selected.commercial.prospects.map(p=><article key={p.website} className="text-sm border-t border-zinc-800 pt-2"><p className="text-white font-semibold">{p.name}</p><p className="text-zinc-400">{p.basis==='related_catalog'?'Catálogo relacionado':'Atividade relacionada'} · {p.location||'Localidade não verificada'} · {new Date(p.observedAt).toLocaleString('pt-BR')}</p><a className="text-teal-300 underline" href={p.sourceUrl} target="_blank" rel="noreferrer">Evidência original</a></article>)}
  {selected.commercial.catalogReferences.map(p=><article key={p.sourceUrl} className="text-sm text-zinc-300"><a className="text-teal-300 underline" href={p.sourceUrl} target="_blank" rel="noreferrer">{p.title}</a> · {p.compatibility==='category_only'?'Categoria relacionada; especificação não confirmada':'Correspondência no título; revisão técnica'}</article>)}
  {selected.commercial.purchaseSignals.map(p=><article key={p.sourceUrl+p.publishedAt} className="text-sm"><a className="text-teal-300 underline" href={p.sourceUrl} target="_blank" rel="noreferrer">{p.name} · pedido público para revisão</a></article>)}</div>}

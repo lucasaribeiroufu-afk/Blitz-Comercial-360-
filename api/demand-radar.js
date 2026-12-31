@@ -2,11 +2,17 @@ import { protectedHandler } from "../src/server/serverAuth.js";
 import { startBuyerRadar } from "../src/server/buyerRadar.js";
 import { productRadarEnabled } from "../src/server/productRadar.js";
 import { combinedProductRadar } from "../src/server/commercialProductRadar.js";
+import { submitRegionalReview } from "../src/server/regionalProspectTransfer.js";
 import { SearchError } from "../src/server/verifiedSearch.js";
 
 // Express and Vercel share this same guarded dispatch; injectable only for isolated tests.
-export function createDemandRadarHandler({env=process.env,verifyToken,productSearch=combinedProductRadar,legacySearch=startBuyerRadar}={}){
+export function createDemandRadarHandler({env=process.env,verifyToken,productSearch=combinedProductRadar,legacySearch=startBuyerRadar,prospectReview=submitRegionalReview}={}){
   return protectedHandler(async (body, deps) => {
+    if (body.action === "regional-prospect-review-v1") {
+      if (!productRadarEnabled(env)||!env.BLITZ_PROSPECT_OWNER_UID||deps.userId!==env.BLITZ_PROSPECT_OWNER_UID) throw new SearchError("Revisão de prospectos restrita ao proprietário em homologação.",403);
+      try { return await prospectReview(body,deps.userId,env); }
+      catch (error) { if(error instanceof RangeError)throw new SearchError("Seleção inválida.",400);throw new SearchError("Transferência de prospectos indisponível ou não confirmada.",503); }
+    }
     if (body.action === "product-radar-v1") {
       if (!productRadarEnabled(env)) throw new SearchError("Radar D101 restrito à homologação.", 403);
       try { return await productSearch(body); }

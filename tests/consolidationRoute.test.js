@@ -28,3 +28,14 @@ test('shared HTTP entrypoint: auth, exact branch, product candidate, invalid inp
   r=await send({query:'gel para massagem 5 kg',location:'Brasil',includeMarketplaces:true},'synthetic-test-only');assert.equal(r.status,200);assert.equal((await r.json()).legacy,true);assert.equal(legacy,1);
  }finally{await new Promise((resolve,reject)=>server.close(err=>err?reject(err):resolve()));}
 });
+
+test('prospect review HTTP route denies non-owner and never falls through to legacy search',async()=>{
+ const env={BLITZ_D101_RADAR_ENABLED:'1',VERCEL_ENV:'preview',BLITZ_QUOTE_ENVIRONMENT:'staging',VERCEL_GIT_COMMIT_REF:'d101-product-radar-staging',BLITZ_PROSPECT_OWNER_UID:'owner'};
+ let calls=0;
+ const handler=createDemandRadarHandler({env,verifyToken:async token=>({uid:token==='owner'?'owner':'other'}),legacySearch:async()=>{throw Error('legacy called')},prospectReview:async(body,uid)=>{calls++;assert.equal(uid,'owner');assert.equal(body.action,'regional-prospect-review-v1');return {status:'verified'}}});
+ const app=express();app.use(express.json());app.all('/api/demand-radar',handler);
+ const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+ const send=token=>fetch('http://127.0.0.1:'+server.address().port+'/api/demand-radar',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({action:'regional-prospect-review-v1',query:'gel para massagem 5 kg',location:'Uberlândia - MG',selectedIds:['test']})});
+ try{assert.equal((await send('other')).status,403);assert.equal(calls,0);assert.equal((await send('owner')).status,200);assert.equal(calls,1);env.VERCEL_ENV='production';assert.equal((await send('owner')).status,403);assert.equal(calls,1);}
+ finally{await new Promise((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
