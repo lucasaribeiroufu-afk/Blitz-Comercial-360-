@@ -6,36 +6,24 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const out=resolve(root,'.stage-runtime');
 const sources=[
   "render-stage/server.mjs",
-  "tests/renderStage.test.mjs",
-  "ci/render-business-live.mjs",
   "render-stage/business-radar.mjs",
+  "render-stage/reviewed-page.mjs",
   "src/server/productRadar.js",
   "src/server/regionalProspectTransfer.js",
-  "blitz-ativa/crawler.js",
-  "blitz-ativa/config.js",
+  "src/server/publicNetwork.js",
   "blitz-ativa/http.js",
-  "blitz-ativa/extract.js",
-  "blitz-ativa/publicPdf.js",
-  "blitz-ativa/collection-policy.js",
-  "src/server/verifiedSearch.js",
+  "blitz-ativa/config.js",
   "blitz-ativa/decodeHttp.js",
-  "src/server/purchaseIntent.js",
-  "blitz-ativa/signals.js",
-  "blitz-ativa/observations.js",
-  "blitz-ativa/applicationDiscovery.js",
-  "blitz-ativa/relevance.js",
-  "src/utils/searchScope.js",
-  "src/server/professionalContacts.js",
-  "src/server/businessContacts.js",
-  "blitz-ativa/semanticCore.js",
   "render-stage/index.html",
   "render-stage/stage.js",
   "render-stage/stage.css",
-  "tests/stageRuntime.test.mjs"
+  "tests/renderStage.test.mjs",
+  "tests/stageRuntime.test.mjs",
+  "ci/render-business-live.mjs"
 ];
 const manifest=JSON.parse(await readFile(resolve(root,'render-stage/runtime/package.json'),'utf8'));
 const lock=JSON.parse(await readFile(resolve(root,'render-stage/runtime/package-lock.json'),'utf8'));
-const expected=['cheerio','libphonenumber-js','robots-parser'];
+const expected=['robots-parser'];
 if(JSON.stringify(Object.keys(manifest.dependencies).sort())!==JSON.stringify(expected)||manifest.devDependencies||manifest.scripts||lock.lockfileVersion!==3||JSON.stringify(lock.packages[''].dependencies)!==JSON.stringify(manifest.dependencies))throw Error('Unexpected stage dependency manifest');
 for(const [path,entry] of Object.entries(lock.packages)){
  if(!path)continue;

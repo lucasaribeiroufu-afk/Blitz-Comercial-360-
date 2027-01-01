@@ -1,7 +1,7 @@
 import https from 'node:https';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import {publicIp} from '../src/server/verifiedSearch.js';
+import {publicIp} from '../src/server/publicNetwork.js';
 import {canonicalUrl} from './config.js';
 import {decodeHttpBody} from './decodeHttp.js';
 

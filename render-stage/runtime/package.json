@@ -7,8 +7,6 @@
     "node": "22.x"
   },
   "dependencies": {
-    "cheerio": "1.2.0",
-    "libphonenumber-js": "1.12.24",
     "robots-parser": "3.0.1"
   }
 }
