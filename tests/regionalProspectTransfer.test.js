@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,createHash} from 'node:crypto';
-import {projectRegionalReport,prospectTransferConfig,signedProspectEnvelope,verifyProspectAcknowledgement,transferReviewedProspects} from '../src/server/regionalProspectTransfer.js';
+import {projectRegionalReport,prospectTransferConfig,signedProspectEnvelope,verifyProspectAcknowledgement,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
 const secret='1'.repeat(64),now=Date.parse('2026-12-31T12:00:00Z'),id='abcdef12-3456-1234-1234-123456789abc';
 const runId='1234',commit='a'.repeat(40);
 const report=()=>({probe:'autonomous_regional_index_real_snapshot_and_original_sites',commercialReady:false,contactAuthorized:false,product:'gel para massagem 5 kg',location:'Uberlândia - MG',discovery:{source:'Overture Maps Places',attribution:'https://docs.overturemaps.org/attribution/',region:'Uberlândia - MG',release:'2026-12-16.0',observedAt:'2026-12-31T11:59:00Z',discovered:1,status:'limited'},directory:[{id,name:'Clínica Teste',website:'https://www.clinica-teste.com.br/',category:'physical_therapy',operatingStatus:'unconfirmed',confidence:.8,status:'directory_only',purchaseConfirmed:false,contactAuthorized:false}],pageChecks:[]});
@@ -49,4 +49,18 @@ test('owner submission reads only trusted server artifact, rejects injected reco
  assert.equal(calls,0);
  await assert.rejects(()=>submitRegionalReview({...body,query:'produto diferente'},'owner',env,opts));
  assert.deepEqual(await submitRegionalReview(body,'owner',env,opts),{selected:1});
+});
+
+test('ambiguous network and invalid acknowledgement never report failure as no-write',async()=>{
+ const cfg=prospectTransferConfig({BLITZ_PROSPECT_TRANSFER_ENABLED:'staging',SHERLOCK_PROSPECT_BRIDGE_KEY:secret,SHERLOCK_PROSPECT_BRIDGE_URL:'https://sherlock-quote-bridge-staging.onrender.com/prospect-bridge'});
+ let calls=0;
+ for(const fetcher of [async()=>{calls++;throw Error('timeout')},async()=>{calls++;return new Response('{}',{status:503})},async()=>{calls++;return new Response('{}')}]) {
+  await assert.rejects(()=>transferReviewedProspects(project(),cfg,{now,fetcher}),e=>e instanceof ProspectTransferError&&e.kind==='unconfirmed');
+ }
+ assert.equal(calls,3); // exactly one external attempt per explicit action
+ await assert.rejects(()=>transferReviewedProspects(project(),cfg,{now,fetcher:async()=>new Response('{}',{status:409})}),e=>e.kind==='conflict');
+ await assert.rejects(()=>transferReviewedProspects(project(),cfg,{now,fetcher:async()=>new Response('{}',{status:400})}),e=>e.kind==='rejected');
+ const long=await transferReviewedProspects(project(),cfg,{now,timeoutMs:90000,fetcher:async(_,o)=>new Response(JSON.stringify(ack(JSON.parse(o.body))))});
+ assert.equal(long.status,'verified');
+ await assert.rejects(()=>transferReviewedProspects(project(),cfg,{now,timeoutMs:90001,fetcher:async()=>{throw Error('Must not send')}}),/Invalid transfer timeout/);
 });

@@ -24,16 +24,30 @@ export function verifyProspectAcknowledgement(ack,req,secret,count){
   if(Object.keys(body).sort().join(',')!=='added,already_present,approved,batchDigest,messages_sent,selected,version'||body.version!==1||body.batchDigest!==digest(req.payload)||body.selected!==count||!Number.isSafeInteger(body.added)||!Number.isSafeInteger(body.already_present)||body.added<0||body.already_present<0||body.added+body.already_present!==count||body.approved!==0||body.messages_sent!==0)throw Error('Unverified prospect acknowledgement');
   return {status:'verified',selected:count,added:body.added,alreadyPresent:body.already_present,purchaseConfirmed:false,contactAuthorized:false,messagesSent:0};
 }
-export async function transferReviewedProspects(rows,config,{fetcher=fetch,now=Date.now()}={}){
+export class ProspectTransferError extends Error {
+  constructor(kind){super('Prospect transfer '+kind);this.name='ProspectTransferError';this.kind=kind;}
+}
+// Browser/API calls stay short; only the supervised CLI may allow a longer
+// cold start. A missing/invalid ACK is an unknown outcome, never proof of failure.
+export async function transferReviewedProspects(rows,config,{fetcher=fetch,now=Date.now(),timeoutMs=15000}={}){
   if(config.url!==URL)throw Error('Unexpected prospect target');
   const req=signedProspectEnvelope(rows,config.secret,now);
-  const response=await fetcher(config.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req),redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw Error('Prospect bridge request failed');
+  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1000||timeoutMs>90000)throw Error('Invalid transfer timeout');
+  let response;
+  try{response=await fetcher(config.url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});}
+  catch{throw new ProspectTransferError('unconfirmed');}
+  if(!response.ok){
+    await response.body?.cancel().catch(()=>{});
+    throw new ProspectTransferError(response.status===409?'conflict':response.status===400?'rejected':'unconfirmed');
+  }
   const reader=response.body?.getReader();
-  if(!reader)throw Error('Unverified prospect acknowledgement');
+  if(!reader)throw new ProspectTransferError('unconfirmed');
   let bytes=0;const chunks=[];
-  try{while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>8192)throw Error('Unverified prospect acknowledgement');chunks.push(Buffer.from(value));}}finally{await reader.cancel().catch(()=>{});}
-  return verifyProspectAcknowledgement(JSON.parse(Buffer.concat(chunks).toString('utf8')),req,config.secret,rows.length);
+  try{
+    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>8192)throw Error('Oversized ACK');chunks.push(Buffer.from(value));}
+    return verifyProspectAcknowledgement(JSON.parse(Buffer.concat(chunks).toString('utf8')),req,config.secret,rows.length);
+  }catch{throw new ProspectTransferError('unconfirmed');}
+  finally{await reader.cancel().catch(()=>{});}
 }
 
 const normalized=s=>String(s).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
