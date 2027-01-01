@@ -39,8 +39,11 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   if(!renderStageEnabled(env))return send(res,503,{error:'Ambiente isolado não habilitado.'});
   if(req.method==='GET'&&req.url==='/healthz')return send(res,200,{status:'ok',mode:'isolated-stage',productionAccess:false});
-  if(req.method==='GET'&&['/','/?login=failed','/stage.js','/stage.css'].includes(req.url)){
-   const name=req.url.startsWith('/?')||req.url==='/'?'index.html':req.url.slice(1);
+  // Mobile/share links can append tracking parameters. Only the literal root
+  // accepts a query string; do not normalize or loosen protected/API paths.
+  const panel=req.url==='/'||req.url?.startsWith('/?');
+  if(req.method==='GET'&&(panel||['/stage.js','/stage.css'].includes(req.url))){
+   const name=panel?'index.html':req.url.slice(1);
    try{const data=await readFile(new URL(name,import.meta.url));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8'});return res.end(data);}
    catch{return send(res,500,{error:'Interface indisponível.'});}
   }

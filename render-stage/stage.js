@@ -8,11 +8,11 @@ async function syncAuth(){
   $('temporary').hidden=authMode!=='temporary';
   $('login').hidden=authMode!=='github'||!d.configured||authenticated;
   $('logout').hidden=!authenticated;
-  $('auth-status').textContent=authMode==='temporary'?'Acesso temporário de testes.':authenticated?'Proprietário autenticado.':!d.configured?'Login do proprietário ainda não configurado.':location.search==='?login=failed'?'Não foi possível autenticar. Tente com a conta autorizada.':'Entre com a conta GitHub autorizada.';
+  $('auth-status').textContent=authMode==='temporary'?'Acesso temporário de testes.':authenticated?'Proprietário autenticado.':!d.configured?'Login do proprietário ainda não configurado.':new URLSearchParams(location.search).get('login')==='failed'?'Não foi possível autenticar. Tente com a conta autorizada.':'Entre com a conta GitHub autorizada.';
  }catch{$('auth-status').textContent='Acesso indisponível. Atualize a página.';}
  disable();
 }
-$('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/logout',{method:'POST'});if(!r.ok)throw Error();clear();await syncAuth();}catch{showStatus('Não foi possível encerrar a sessão. Tente novamente.');}});
+$('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/logout',{method:'POST'});if(!r.ok)throw Error();clear();showStatus('');await syncAuth();}catch{showStatus('Não foi possível encerrar a sessão. Tente novamente.');}});
 function disable(){$('logout').disabled=busy;for(const b of buttons)b.disabled=busy||!(authenticated||(authMode==='temporary'&&/^[a-f0-9]{64}$/.test($('token').value)))||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
 function clear(){selection=null;$('list').replaceChildren();$('results').hidden=true;$('transfer').hidden=true;disable();}

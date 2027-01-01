@@ -160,3 +160,24 @@ test('GitHub expired state, excess scope and session expiration are denied',asyn
   time+=28800001;assert.equal((await post({action:'review-directory',query,location},'',{Origin:origin,Cookie:sid})).status,401);
  });
 });
+
+test('mobile and shared root links render the same safe panel without broadening protected routes',async()=>{
+ await using({env:githubEnv,clock:()=>now},async(root,post)=>{
+  const base=await fetch(root+'/');
+  const html=await base.text();
+  assert.equal(base.status,200);
+  for(const suffix of ['?utm_source=chatgpt.com','?login=failed&utm_source=chatgpt.com','?next=https%3A%2F%2Fevil.example%2F','?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E','?']){
+   const r=await fetch(root+'/'+suffix,{redirect:'manual'});
+   assert.equal(r.status,200,suffix);
+   assert.match(r.headers.get('content-type'),/^text\/html/);
+   assert.equal(r.headers.get('cache-control'),'no-store');
+   assert.equal(await r.text(),html,'query not reflected');
+   assert.equal(r.headers.get('location'),null);
+  }
+  for(const path of ['/unknown?utm_source=chatgpt.com','/api/stage?utm_source=chatgpt.com','/stage.js?unexpected=1','//evil.example/','/auth/not-found']){
+   assert.equal((await fetch(root+path,{redirect:'manual'})).status,404,path);
+  }
+  assert.equal((await fetch(root+'/?utm_source=chatgpt.com',{method:'POST'})).status,404);
+  assert.equal((await post({action:'scan-public',query,location},'',{Origin:origin})).status,401);
+ });
+});
