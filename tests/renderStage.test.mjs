@@ -88,3 +88,75 @@ test('live business pilot requires fresh exact original evidence and rejects wro
  assert.equal(result.candidates[0].role,'potential_reseller');assert.equal(result.candidates[0].purchaseConfirmed,false);assert.equal(result.candidates[0].contactAuthorized,false);
  assert.equal(result.checks[1].status,'blocked');assert.equal(result.checks[2].evidence,'not_confirmed');
 });
+
+const githubEnv={...env,BLITZ_GITHUB_CLIENT_ID:'example_client_123',BLITZ_GITHUB_CLIENT_SECRET:'synthetic_secret_for_tests_only',BLITZ_GITHUB_OWNER_ID:'123456'};
+const origin=env.RENDER_EXTERNAL_URL;
+const extractCookie=(res,name)=>res.headers.getSetCookie().find(s=>s.startsWith(name+'='))?.split(';')[0];
+test('GitHub owner login over HTTP: PKCE, single use, cookie security, origin, logout and no bearer bypass',async()=>{
+ let calls=0,identity=123456,lastVerifier;
+ const providerFetch=async(url,opts)=>{
+  calls++;assert.equal(opts.redirect,'error');
+  if(url==='https://github.com/login/oauth/access_token'){
+   assert.equal(opts.body.get('redirect_uri'),origin+'/auth/github/callback');lastVerifier=opts.body.get('code_verifier');
+   return new Response(JSON.stringify({access_token:'synthetic-only',scope:'',token_type:'bearer'}));
+  }
+  assert.equal(url,'https://api.github.com/user');assert.equal(opts.headers.Authorization,'Bearer synthetic-only');
+  return new Response(JSON.stringify({id:identity,login:'owner-test'}));
+ };
+ await using({env:githubEnv,clock:()=>now,artifact,providerFetch},async(root,post)=>{
+  const b={action:'review-directory',query,location},headers={Origin:origin};
+  assert.equal((await post(b,token,headers)).status,401);
+  assert.equal((await fetch(root+'/api/session')).status,200);
+  async function start(){
+   const r=await fetch(root+'/auth/github',{redirect:'manual'});
+   assert.equal(r.status,303);
+   const u=new URL(r.headers.get('location'));
+   assert.equal(u.origin,'https://github.com');assert.equal(u.searchParams.get('scope'),'');
+   assert.equal(u.searchParams.get('code_challenge_method'),'S256');
+   const binding=extractCookie(r,'__Host-blitz-oauth');
+   assert.match(r.headers.getSetCookie()[0],/Path=\/; HttpOnly; Secure; SameSite=Lax/);
+   return {binding,challenge:u.searchParams.get('code_challenge'),path:'/auth/github/callback?code=mock-code&state='+u.searchParams.get('state')};
+  }
+  const f=await start();
+  const wrong=await fetch(root+f.path,{redirect:'manual'});assert.equal(wrong.headers.get('location'),'/?login=failed');assert.equal(calls,0);
+  const ok=await fetch(root+f.path,{redirect:'manual',headers:{Cookie:f.binding}});
+  assert.equal(ok.headers.get('location'),'/');assert.equal(calls,2);
+  assert.equal(createHash('sha256').update(lastVerifier).digest('base64url'),f.challenge);
+  const sid=extractCookie(ok,'__Host-blitz-session');assert.ok(sid);
+  assert.match(ok.headers.getSetCookie()[1],/Path=\/; HttpOnly; Secure; SameSite=Lax/);
+  assert.equal((await (await fetch(root+'/api/session',{headers:{Cookie:sid}})).json()).authenticated,true);
+  assert.equal((await post(b,'',{Cookie:sid})).status,403);
+  assert.equal((await post(b,'',{Cookie:sid,Origin:'https://evil.example'})).status,403);
+  assert.equal((await post(b,'',{Cookie:sid,...headers})).status,200);
+  assert.equal((await post(b,'',{Cookie:sid+'; '+sid,...headers})).status,401);
+  const replay=await fetch(root+f.path,{redirect:'manual',headers:{Cookie:f.binding}});assert.equal(replay.headers.get('location'),'/?login=failed');assert.equal(calls,2);
+  assert.equal((await fetch(root+'/auth/logout',{method:'POST',headers:{Cookie:sid,Origin:'https://evil.example'}})).status,403);
+  assert.equal((await fetch(root+'/auth/logout',{method:'POST',headers:{Cookie:sid,...headers}})).status,200);
+  assert.equal((await post(b,'',{Cookie:sid,...headers})).status,401);
+  identity=987654;const stranger=await start();
+  const denied=await fetch(root+stranger.path,{redirect:'manual',headers:{Cookie:stranger.binding}});
+  assert.equal(denied.headers.get('location'),'/?login=failed');assert.equal(extractCookie(denied,'__Host-blitz-session'),undefined);
+ });
+});
+test('GitHub misconfiguration fails closed and never falls back to bearer',async()=>{
+ await using({env:{...githubEnv,BLITZ_GITHUB_OWNER_ID:''},clock:()=>now},async(root,post)=>{
+  assert.equal((await (await fetch(root+'/api/session')).json()).configured,false);
+  assert.equal((await fetch(root+'/auth/github',{redirect:'manual'})).status,503);
+  assert.equal((await post({action:'review-directory',query,location},token,{Origin:origin})).status,503);
+ });
+});
+test('GitHub expired state, excess scope and session expiration are denied',async()=>{
+ let time=now,scope='',calls=0;
+ const providerFetch=async url=>{calls++;return new Response(JSON.stringify(url.includes('access_token')?{access_token:'synthetic',scope,token_type:'bearer'}:{id:123456}));};
+ await using({env:githubEnv,clock:()=>time,artifact,providerFetch},async(root,post)=>{
+  async function start(){
+   const r=await fetch(root+'/auth/github',{redirect:'manual'}),u=new URL(r.headers.get('location'));
+   return {path:'/auth/github/callback?state='+u.searchParams.get('state')+'&code=mock',headers:{Cookie:extractCookie(r,'__Host-blitz-oauth')},redirect:'manual'};
+  }
+  let f=await start();time+=600001;
+  assert.equal((await fetch(root+f.path,f)).headers.get('location'),'/?login=failed');assert.equal(calls,0);
+  scope='repo';f=await start();assert.equal((await fetch(root+f.path,f)).headers.get('location'),'/?login=failed');assert.equal(calls,1);
+  scope='';f=await start();const r=await fetch(root+f.path,f),sid=extractCookie(r,'__Host-blitz-session');assert.ok(sid);
+  time+=28800001;assert.equal((await post({action:'review-directory',query,location},'',{Origin:origin,Cookie:sid})).status,401);
+ });
+});

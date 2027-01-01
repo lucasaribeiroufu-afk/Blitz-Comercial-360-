@@ -1,7 +1,19 @@
 'use strict';
 const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('transfer')];
-let selection=null,busy=false;
-function disable(){for(const b of buttons)b.disabled=busy||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
+let selection=null,busy=false,authMode='checking',authenticated=false;
+async function syncAuth(){
+ try{
+  const r=await fetch('/api/session',{signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error();
+  const d=await r.json();authMode=d.mode;authenticated=d.authenticated===true;
+  $('temporary').hidden=authMode!=='temporary';
+  $('login').hidden=authMode!=='github'||!d.configured||authenticated;
+  $('logout').hidden=!authenticated;
+  $('auth-status').textContent=authMode==='temporary'?'Acesso temporário de testes.':authenticated?'Proprietário autenticado.':!d.configured?'Login do proprietário ainda não configurado.':location.search==='?login=failed'?'Não foi possível autenticar. Tente com a conta autorizada.':'Entre com a conta GitHub autorizada.';
+ }catch{$('auth-status').textContent='Acesso indisponível. Atualize a página.';}
+ disable();
+}
+$('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/logout',{method:'POST'});if(!r.ok)throw Error();clear();await syncAuth();}catch{showStatus('Não foi possível encerrar a sessão. Tente novamente.');}});
+function disable(){$('logout').disabled=busy;for(const b of buttons)b.disabled=busy||!(authenticated||(authMode==='temporary'&&/^[a-f0-9]{64}$/.test($('token').value)))||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
 function clear(){selection=null;$('list').replaceChildren();$('results').hidden=true;$('transfer').hidden=true;disable();}
 for(const id of ['query','location','token'])$(id).addEventListener('input',clear);
@@ -15,7 +27,7 @@ function row(name,url,detail,id){
 async function action(mode){
  if(busy)return;
  const input={query:$('query').value.trim(),location:$('location').value.trim()},token=$('token').value;
- if(!/^[a-f0-9]{64}$/.test(token)){showStatus('Insira uma credencial de teste válida.');return;}
+ if(!authenticated&&(authMode!=='temporary'||!/^[a-f0-9]{64}$/.test(token))){showStatus('Insira uma credencial de teste válida.');return;}
  if(mode!=='transfer-selection')clear();
  const body={action:mode,...input};
  if(mode==='transfer-selection'){
@@ -24,8 +36,8 @@ async function action(mode){
  }
  busy=true;disable();for(const id of ['query','location','token'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
  try{
-  const r=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
-  const d=await r.json();if(!r.ok)throw Error(d.error||'Resposta não confirmada.');
+  const r=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json',...(authMode==='temporary'?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
+  const d=await r.json();if(r.status===401&&authMode==='github'){clear();await syncAuth();}if(!r.ok)throw Error(d.error||'Resposta não confirmada.');
   if(mode==='scan-public'){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');
@@ -47,3 +59,5 @@ async function action(mode){
  finally{busy=false;for(const id of ['query','location','token'])$(id).disabled=false;disable();}
 }
 $('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
+
+syncAuth();

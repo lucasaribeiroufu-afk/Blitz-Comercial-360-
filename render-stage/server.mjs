@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {createOwnerAuth} from './owner-auth.mjs';
 import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
 import {loadRegionalReviewArtifact,projectRegionalReport,prospectTransferConfig,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
@@ -28,24 +29,33 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch}={}){
  let busy=false,actions=0;
+ const ownerAuth=createOwnerAuth({env,origin:ORIGIN,clock,providerFetch});
  const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
  return createServer(async(req,res)=>{
-  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Strict-Transport-Security','max-age=31536000');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   if(!renderStageEnabled(env))return send(res,503,{error:'Ambiente isolado não habilitado.'});
   if(req.method==='GET'&&req.url==='/healthz')return send(res,200,{status:'ok',mode:'isolated-stage',productionAccess:false});
-  if(req.method==='GET'&&['/','/stage.js','/stage.css'].includes(req.url)){
-   const name=req.url==='/'?'index.html':req.url.slice(1);
+  if(req.method==='GET'&&['/','/?login=failed','/stage.js','/stage.css'].includes(req.url)){
+   const name=req.url.startsWith('/?')||req.url==='/'?'index.html':req.url.slice(1);
    try{const data=await readFile(new URL(name,import.meta.url));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8'});return res.end(data);}
    catch{return send(res,500,{error:'Interface indisponível.'});}
   }
+  if(req.url?.startsWith('/auth/')||req.url==='/api/session'){try{const result=await ownerAuth.handle(req,res,send);if(result!==false)return;}catch{return send(res,400,{error:'Solicitação inválida.'});}}
   if(req.url!=='/api/stage')return send(res,404,{error:'Rota indisponível.'});
   if(req.method!=='POST')return send(res,405,{error:'Método não permitido.'});
-  if(!ready(env,clock()))return send(res,503,{error:'Acesso temporário indisponível.'});
-  if(req.headers.origin&&req.headers.origin!==ORIGIN)return send(res,403,{error:'Origem não permitida.'});
-  if(!authorized(req,env))return send(res,401,{error:'Acesso restrito ao operador.'});
+  if(ownerAuth.requested){
+   if(!ownerAuth.configured)return send(res,503,{error:'Login do proprietário ainda não configurado.'});
+   if(req.headers.origin!==ORIGIN)return send(res,403,{error:'Origem não permitida.'});
+   if(!ownerAuth.session(req))return send(res,401,{error:'Entre novamente com GitHub.'});
+  }else{
+   if(!ready(env,clock()))return send(res,503,{error:'Acesso temporário indisponível.'});
+   if(req.headers.origin&&req.headers.origin!==ORIGIN)return send(res,403,{error:'Origem não permitida.'});
+   if(!authorized(req,env))return send(res,401,{error:'Acesso restrito ao operador.'});
+  }
   if(busy||actions>=20)return send(res,429,{error:'Limite de teste atingido ou operação em curso.'});
   busy=true;actions++;
   try{

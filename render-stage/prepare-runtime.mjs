@@ -6,6 +6,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const out=resolve(root,'.stage-runtime');
 const sources=[
   "render-stage/server.mjs",
+  "render-stage/owner-auth.mjs",
   "render-stage/business-radar.mjs",
   "render-stage/reviewed-page.mjs",
   "src/server/productRadar.js",
