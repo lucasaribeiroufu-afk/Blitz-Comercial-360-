@@ -22,6 +22,14 @@ jobs:
       - name: Validate both Vercel deployment guards
         run: node -e "for(const file of ['./vercel.json','./worker/vercel.json']){const c=require(file);for(const branch of ['d101-product-radar-staging','d90-quote-origin-staging']){if(c.git.deploymentEnabled[branch]!==false)process.exit(1)}}"
       - run: node --test ci/d101-product-radar.test.mjs ci/consolidation-audit.test.mjs
+      - name: Build and verify isolated staging dependency closure
+        run: |
+          node render-stage/prepare-runtime.mjs
+          npm ci --prefix .stage-runtime --ignore-scripts --omit=dev --no-audit
+          npm ls --prefix .stage-runtime --all --omit=dev
+          node --check .stage-runtime/render-stage/server.mjs
+          node --test .stage-runtime/tests/renderStage.test.mjs .stage-runtime/tests/stageRuntime.test.mjs
+          npm audit --prefix .stage-runtime --omit=dev --audit-level=high
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run ativa:test
@@ -50,4 +58,4 @@ jobs:
         if: contains(github.event.head_commit.message, '[business-source-probe]')
         env:
           D101_BUSINESS_PROBE: ONE_SHOT_PUBLIC
-        run: node ci/render-business-live.mjs
+        run: node .stage-runtime/ci/render-business-live.mjs
