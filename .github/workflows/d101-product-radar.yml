@@ -46,3 +46,8 @@ jobs:
           "$dir/venv/bin/python" ci/test_regional_index.py
           timeout 120 "$dir/venv/bin/python" ci/regional-index.py "$dir/snapshot.json"
           node ci/d101-regional-live.mjs "$dir/snapshot.json"
+      - name: Verify original business websites via isolated stage HTTP
+        if: contains(github.event.head_commit.message, '[business-source-probe]')
+        env:
+          D101_BUSINESS_PROBE: ONE_SHOT_PUBLIC
+        run: node ci/render-business-live.mjs

@@ -59,3 +59,32 @@ test('bounded public scan is owner-only and budget limits require manual action'
  assert.equal((await post(b)).status,429);assert.equal(calls,20);
  });
 });
+
+test('live business route uses owner protection and exact input; no injected URL or false transfer',async()=>{
+ let calls=0;
+ await using({env,clock:()=>now,businessSearch:async b=>{calls++;return {mode:'live_reviewed_sources',product:b.query,candidates:[],checks:[],contactAuthorized:false,purchaseConfirmed:false}}},async(_,post)=>{
+  const b={action:'scan-business',query,location};
+  assert.equal((await post(b,'')).status,401);
+  assert.equal((await post({...b,sourceUrls:['https://127.0.0.1/']})).status,400);
+  assert.equal((await post(b,token,{Origin:'https://invalid.example'})).status,403);
+  const r=await post(b);assert.equal(r.status,200);assert.equal((await r.json()).purchaseConfirmed,false);assert.equal(calls,1);
+ });
+});
+test('live business pilot requires fresh exact original evidence and rejects wrong product/region',async()=>{
+ const {liveBusinessRadar}=await import('../render-stage/business-radar.mjs');
+ let calls=0;const stamp=new Date(now).toISOString();
+ const crawlPages=async(opts,settings)=>{
+  calls++;assert.equal(opts.maxPages,1);assert.equal(opts.maxDepth,0);assert.ok(settings.deadline>Date.now());
+  const url=opts.sources[0];
+  if(url.includes('udhdistribuidora'))return {pages:[{url,status:'collected'}],documents:[{url,title:'UDH Distribuidora Hospitalar',body:'Equipamentos de fisioterapia em Uberlândia',fetchedAt:stamp}]};
+  if(url.includes('clinicacoluna360'))return {pages:[{url,status:'blocked'}],documents:[{url,title:'Clínica Coluna 360',body:'Fisioterapia Uberlândia',fetchedAt:stamp}]};
+  return {pages:[{url,status:'collected'}],documents:[{url:'https://other.example/',title:'Coluna Lab',body:'Fisioterapia Uberlândia',fetchedAt:stamp}]};
+ };
+ const options={clock:()=>now,crawlPages};
+ for(const b of [{query:'gel para massagem 5 L',location},{query:'cimento',location},{query,location:'Brasil'},{query,location:'Paracatu - MG'}])assert.equal((await liveBusinessRadar(b,options)).status,'unsupported_scope');
+ assert.equal(calls,0);
+ const result=await liveBusinessRadar({query,location},options);
+ assert.equal(calls,3);assert.equal(result.status,'partial');assert.equal(result.candidates.length,1);
+ assert.equal(result.candidates[0].role,'potential_reseller');assert.equal(result.candidates[0].purchaseConfirmed,false);assert.equal(result.candidates[0].contactAuthorized,false);
+ assert.equal(result.checks[1].status,'blocked');assert.equal(result.checks[2].evidence,'not_confirmed');
+});

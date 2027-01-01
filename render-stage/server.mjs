@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
 import {loadRegionalReviewArtifact,projectRegionalReport,prospectTransferConfig,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
 const ORIGIN='https://blitz360-staging.onrender.com';
@@ -27,7 +28,7 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=productRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects}={}){
  let busy=false,actions=0;
  const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
  return createServer(async(req,res)=>{
@@ -52,6 +53,10 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
    if(body.action==='scan-public'&&exact(body,'action,query,location')){
     productRadarInput(body);
     return send(res,200,await search(body));
+   }
+   if(body.action==='scan-business'&&exact(body,'action,query,location')){
+    productRadarInput(body);
+    return send(res,200,await businessSearch(body));
    }
    if(body.action==='review-directory'&&exact(body,'action,query,location')){
     const input=productRadarInput(body);const {report,runId,commit}=await artifact();

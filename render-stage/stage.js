@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id),buttons=[$('public'),$('directory'),$('transfer')];
+const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('transfer')];
 let selection=null,busy=false;
 function disable(){for(const b of buttons)b.disabled=busy||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
@@ -30,6 +30,11 @@ async function action(mode){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');
    showStatus(d.publicDemand.candidates.length+' encontrados · '+d.publicDemand.status+' · '+d.publicDemand.failures+' falhas de consulta.');
+  }else if(mode==='scan-business'){
+   $('results').hidden=false;$('heading').textContent='Sites comerciais originais · piloto regional';
+   for(const x of d.candidates)row(x.name,x.sourceUrl,(x.role==='potential_reseller'?'Possível revendedor':'Possível usuário profissional')+' · atividade local verificada · compra não confirmada');
+   for(const x of d.checks.filter(x=>x.evidence!=='activity_and_region'))row(x.name,x.sourceUrl,'Fonte '+x.status+' · evidência insuficiente');
+   showStatus(d.status==='unsupported_scope'?'Piloto disponível somente para gel para massagem 5 kg em Uberlândia - MG.':d.candidates.length+' referências com atividade verificada · '+d.status+' · lista limitada, sem intenção de compra confirmada.');
   }else if(mode==='review-directory'){
    selection=d;$('results').hidden=false;$('heading').textContent='Referências de diretório · '+d.observedAt;
    for(const x of d.candidates)row(x.name,x.website,x.category+' · '+x.pageStatus+' · sem compra confirmada',x.id);
@@ -41,4 +46,4 @@ async function action(mode){
  }catch(e){showStatus(mode==='transfer-selection'?'Transferência não confirmada ou rejeitada. '+e.message+' Não repita automaticamente.':e.message);}
  finally{busy=false;for(const id of ['query','location','token'])$(id).disabled=false;disable();}
 }
-$('public').addEventListener('click',()=>action('scan-public'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
+$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
