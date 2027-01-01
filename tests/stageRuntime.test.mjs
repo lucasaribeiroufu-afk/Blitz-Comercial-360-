@@ -8,7 +8,7 @@ import {liveBusinessRadar} from '../render-stage/business-radar.mjs';
 const require=createRequire(import.meta.url);
 test('all direct external modules resolve to isolated runtime',async()=>{
  const root=fileURLToPath(new URL('../node_modules/',import.meta.url));
- for(const name of ['robots-parser']){
+ for(const name of ['robots-parser','postgres']){
   const physical=await realpath(require.resolve(name));
   assert.ok(physical.startsWith(root),physical);
  }

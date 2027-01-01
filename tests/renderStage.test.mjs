@@ -181,3 +181,55 @@ test('mobile and shared root links render the same safe panel without broadening
   assert.equal((await post({action:'scan-public',query,location},'',{Origin:origin})).status,401);
  });
 });
+
+test('generic first-party PF/PJ intent flow requires owner, consent, synthetic contact and supports revocation',async()=>{
+ const rows=new Map();
+ const store={
+  async issue(q){rows.set(q.inviteHash,{...q,state:'issued'});},
+  async read(h,now){const r=rows.get(h);return r?.state==='issued'&&r.inviteUntil>now?{product:r.product,region:r.region,buyerType:r.buyerType}:null;},
+  async submit(v){const r=rows.get(v.inviteHash);if(r?.state!=='issued'||r.inviteUntil<=v.now)return false;Object.assign(r,v,{state:'submitted',requestedAt:v.now});return true;},
+  async revoke(h){const r=[...rows.values()].find(x=>x.revokeHash===h&&x.state==='submitted');if(r){r.state='revoked';r.contact=null;}},
+  async search(q){return [...rows.values()].filter(r=>r.state==='submitted'&&r.productKey===q.productKey&&r.regionKey===q.regionKey&&r.buyerType===q.buyerType).map(r=>({id:r.id,product:r.product,region:r.region,buyerType:r.buyerType,quantity:r.quantity,horizon:r.horizon,requestedAt:r.requestedAt}));}
+ };
+ const providerFetch=async url=>new Response(JSON.stringify(url.includes('access_token')?{access_token:'synthetic',scope:'',token_type:'bearer'}:{id:123456}));
+ await using({env:githubEnv,clock:()=>now,intentStore:store,providerFetch},async(root,post)=>{
+  const b={action:'create-intent-link',query:'Produto genérico 25 kg',location:'Belo Horizonte - MG',buyerType:'pf'};
+  assert.equal((await post(b,'',{Origin:origin})).status,401);
+  const login=await fetch(root+'/auth/github',{redirect:'manual'}),u=new URL(login.headers.get('location'));
+  const callback=await fetch(root+'/auth/github/callback?code=test&state='+u.searchParams.get('state'),{redirect:'manual',headers:{Cookie:extractCookie(login,'__Host-blitz-oauth')}});
+  const headers={Origin:origin,Cookie:extractCookie(callback,'__Host-blitz-session')};
+  const a=await post(b,'',headers);assert.equal(a.status,200);
+  const d=await a.json(),token=new URL(d.link).hash.slice(1);assert.equal(d.synthetic,true);
+  const request=(act,body,originHeader=origin)=>fetch(root+'/api/intake/'+act,{method:'POST',headers:{'Content-Type':'application/json',Origin:originHeader},body:JSON.stringify(body)});
+  assert.equal((await request('read',{token},'https://evil.example')).status,403);
+  assert.equal((await (await request('read',{token})).json()).buyerType,'pf');
+  const body={token,contact:'sample@example.test',quantity:2,horizon:'within_7_days',consent:true};
+  assert.equal((await request('submit',{...body,contact:'person@example.org'})).status,400);
+  assert.equal((await request('submit',{...body,consent:false})).status,400);
+  const submitted=await (await request('submit',body)).json();assert.equal(submitted.status,'submitted');assert.equal(submitted.contactAuthorized,false);
+  assert.equal((await (await request('submit',body)).json()).status,'unavailable');
+  const q={...b,action:'search-intent'};
+  const found=await (await post({...q,query:'produto generico 25 kg'},'',headers)).json();
+  assert.equal(found.candidates.length,1);assert.equal(found.realBuyers,0);assert.equal(found.candidates[0].contact,undefined);
+  for(const filter of [{buyerType:'pj'},{query:'outro produto'},{location:'Uberlândia - MG'}])assert.equal((await (await post({...q,...filter},'',headers)).json()).candidates.length,0);
+  assert.equal((await (await request('revoke',{revocationCode:submitted.revocationCode})).json()).status,'processed');
+  assert.equal((await (await post(q,'',headers)).json()).candidates.length,0);
+  assert.equal([...rows.values()][0].contact,null);
+ });
+});
+
+test('public interest discovery is product-agnostic, credential-gated and never identifies buyers from snippets',async()=>{
+ const {searchPublicIntent}=await import('../render-stage/public-intent.mjs');
+ const b={query:'Tênis esportivo',location:'Belo Horizonte - MG'};let calls=0;
+ const no=await searchPublicIntent(b,{env:{},read:async()=>{calls++;throw Error()}});
+ assert.equal(no.status,'discovery_not_configured');assert.equal(calls,0);
+ assert.ok(no.plans.every(x=>x.query.includes(b.query)&&x.query.includes(b.location)));
+ assert.equal(no.identityAvailable,false);
+ const yes=await searchPublicIntent({query:'Gel físio',location:'Brasil'},{env:{BLITZ_ATIVA_SEARXNG_AUTH_TOKEN:'test-only'},read:async(url,options)=>{
+  calls++;assert.equal(new URL(url).origin,'https://blitz-searxng.onrender.com');assert.equal(options.authorization,'Bearer test-only');
+  return {status:200,body:JSON.stringify({results:[{url:'https://example.org/post',title:'quero comprar',content:'telefone fictício'},{url:'https://127.0.0.1/private'},{url:'https://example.org/post'}]})};
+ }});
+ assert.equal(calls,2);assert.equal(yes.candidates.length,1);assert.equal(yes.candidates[0].status,'reference_requires_original_review');
+ assert.equal(yes.candidates[0].content,undefined);assert.equal(yes.candidates[0].purchaseConfirmed,false);
+ assert.equal(yes.contactAuthorized,false);
+});

@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('transfer')];
+const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('public-intent'),$('intent-search'),$('intent-link'),$('transfer')];
 let selection=null,busy=false,authMode='checking',authenticated=false;
 async function syncAuth(){
  try{
@@ -16,7 +16,7 @@ $('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/lo
 function disable(){$('logout').disabled=busy;for(const b of buttons)b.disabled=busy||!(authenticated||(authMode==='temporary'&&/^[a-f0-9]{64}$/.test($('token').value)))||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
 function clear(){selection=null;$('list').replaceChildren();$('results').hidden=true;$('transfer').hidden=true;disable();}
-for(const id of ['query','location','token'])$(id).addEventListener('input',clear);
+for(const id of ['query','location','token','buyer-type'])$(id).addEventListener('input',clear);
 function row(name,url,detail,id){
  const a=document.createElement('article'),label=document.createElement('label');
  if(id){const box=document.createElement('input');box.type='checkbox';box.value=id;box.addEventListener('change',disable);label.append(box);}
@@ -30,15 +30,33 @@ async function action(mode){
  if(!authenticated&&(authMode!=='temporary'||!/^[a-f0-9]{64}$/.test(token))){showStatus('Insira uma credencial de teste válida.');return;}
  if(mode!=='transfer-selection')clear();
  const body={action:mode,...input};
+ if(['search-intent','create-intent-link'].includes(mode))body.buyerType=$('buyer-type').value;
  if(mode==='transfer-selection'){
   if(!selection||selection.product!==input.query||selection.location!==input.location)return;
   body.selectedIds=[...$('list').querySelectorAll('input:checked')].map(x=>x.value);if(!body.selectedIds.length)return;
  }
- busy=true;disable();for(const id of ['query','location','token'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
+ busy=true;disable();for(const id of ['query','location','token','buyer-type'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
  try{
   const r=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json',...(authMode==='temporary'?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
   const d=await r.json();if(r.status===401&&authMode==='github'){clear();await syncAuth();}if(!r.ok)throw Error(d.error||'Resposta não confirmada.');
-  if(mode==='scan-public'){
+  if(mode==='search-public-intent'){
+   $('results').hidden=false;$('heading').textContent='Manifestações públicas · descoberta';
+   for(const p of d.plans){const a=document.createElement('a');a.href=p.manualUrl;a.textContent=p.channel+' · pesquisar fonte';a.target='_blank';a.rel='noopener noreferrer';const article=document.createElement('article');article.append(a);$('list').append(article);}
+   for(const x of d.candidates)row('Referência para revisão',x.sourceUrl,x.channel+' · '+x.observedAt+' · intenção ainda não verificada');
+   showStatus(d.status==='discovery_not_configured'?'Busca automática ainda não conectada. Links de descoberta disponíveis; nenhum comprador identificado.':d.candidates.length+' referências de descoberta; exigem revisão da publicação original.');
+  }else if(['search-intent','create-intent-link'].includes(mode)){
+   if(d.status==='source_unavailable'){showStatus(d.message||'Base de interesse ainda não conectada.');return;}
+   if(d.status!=='test_only'||d.synthetic!==true)throw Error('Resposta de homologação não confirmada.');
+   $('results').hidden=false;$('heading').textContent='Pedidos voluntários · homologação';
+   if(mode==='search-intent'){
+    for(const x of d.candidates)row(x.product,null,(x.buyerType==='pf'?'PF':'PJ')+' · '+x.region+' · '+x.quantity+' unidades · prazo '+x.horizon+' · '+x.requestedAt+' · dado fictício');
+    showStatus(d.candidates.length+' pedidos de teste correspondentes. Nenhum comprador real identificado.');
+   }else{
+    const u=new URL(d.link);if(u.origin!==location.origin||u.pathname!=='/interesse')throw Error('Link inválido.');
+    const a=document.createElement('a');a.href=u.href;a.textContent='Abrir formulário de teste';a.target='_blank';a.rel='noopener noreferrer';$('list').append(a);
+    const p=document.createElement('p');p.textContent=u.href;$('list').append(p);showStatus('Convite único de teste, válido por 24 horas. Não informe dados reais.');
+   }
+  }else if(mode==='scan-public'){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');
    showStatus(d.publicDemand.candidates.length+' encontrados · '+d.publicDemand.status+' · '+d.publicDemand.failures+' falhas de consulta.');
@@ -56,8 +74,8 @@ async function action(mode){
    showStatus('Sherlock confirmou '+d.added+' novos e '+d.alreadyPresent+' já existentes. Nenhuma mensagem enviada.');
   }
  }catch(e){showStatus(mode==='transfer-selection'?'Transferência não confirmada ou rejeitada. '+e.message+' Não repita automaticamente.':e.message);}
- finally{busy=false;for(const id of ['query','location','token'])$(id).disabled=false;disable();}
+ finally{busy=false;for(const id of ['query','location','token','buyer-type'])$(id).disabled=false;disable();}
 }
-$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
+$('public-intent').addEventListener('click',()=>action('search-public-intent'));$('intent-search').addEventListener('click',()=>action('search-intent'));$('intent-link').addEventListener('click',()=>action('create-intent-link'));$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
 
 syncAuth();

@@ -7,6 +7,11 @@ const out=resolve(root,'.stage-runtime');
 const sources=[
   "render-stage/server.mjs",
   "render-stage/owner-auth.mjs",
+  "render-stage/intent-stage.mjs",
+  "render-stage/public-intent.mjs",
+  "src/server/quoteIntent.js",
+  "render-stage/interesse.html",
+  "render-stage/intent-form.js",
   "render-stage/business-radar.mjs",
   "render-stage/reviewed-page.mjs",
   "src/server/productRadar.js",
@@ -24,7 +29,7 @@ const sources=[
 ];
 const manifest=JSON.parse(await readFile(resolve(root,'render-stage/runtime/package.json'),'utf8'));
 const lock=JSON.parse(await readFile(resolve(root,'render-stage/runtime/package-lock.json'),'utf8'));
-const expected=['robots-parser'];
+const expected=['postgres','robots-parser'];
 if(JSON.stringify(Object.keys(manifest.dependencies).sort())!==JSON.stringify(expected)||manifest.devDependencies||manifest.scripts||lock.lockfileVersion!==3||JSON.stringify(lock.packages[''].dependencies)!==JSON.stringify(manifest.dependencies))throw Error('Unexpected stage dependency manifest');
 for(const [path,entry] of Object.entries(lock.packages)){
  if(!path)continue;

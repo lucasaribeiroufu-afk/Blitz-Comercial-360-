@@ -3,6 +3,8 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createOwnerAuth} from './owner-auth.mjs';
+import {createIntentService,createPostgresIntentStore} from './intent-stage.mjs';
+import {searchPublicIntent} from './public-intent.mjs';
 import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
 import {loadRegionalReviewArtifact,projectRegionalReport,prospectTransferConfig,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
@@ -29,9 +31,11 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
  let busy=false,actions=0;
  const ownerAuth=createOwnerAuth({env,origin:ORIGIN,clock,providerFetch});
+ const intent=createIntentService({store:intentStore,origin:ORIGIN,clock});
+ let publicWindow=clock(),publicAttempts=0;
  const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
  return createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
@@ -42,12 +46,21 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
   // Mobile/share links can append tracking parameters. Only the literal root
   // accepts a query string; do not normalize or loosen protected/API paths.
   const panel=req.url==='/'||req.url?.startsWith('/?');
-  if(req.method==='GET'&&(panel||['/stage.js','/stage.css'].includes(req.url))){
-   const name=panel?'index.html':req.url.slice(1);
+  const intakePanel=req.url==='/interesse'||req.url?.startsWith('/interesse?');
+  if(req.method==='GET'&&(panel||intakePanel||['/stage.js','/stage.css','/intent-form.js'].includes(req.url))){
+   const name=panel?'index.html':intakePanel?'interesse.html':req.url.slice(1);
    try{const data=await readFile(new URL(name,import.meta.url));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8'});return res.end(data);}
    catch{return send(res,500,{error:'Interface indisponível.'});}
   }
   if(req.url?.startsWith('/auth/')||req.url==='/api/session'){try{const result=await ownerAuth.handle(req,res,send);if(result!==false)return;}catch{return send(res,400,{error:'Solicitação inválida.'});}}
+  if(['/api/intake/read','/api/intake/submit','/api/intake/revoke'].includes(req.url)){
+   if(req.method!=='POST')return send(res,405,{error:'Método não permitido.'});
+   if(req.headers.origin!==ORIGIN)return send(res,403,{error:'Origem não permitida.'});
+   if(clock()-publicWindow>=60000){publicWindow=clock();publicAttempts=0;}
+   if(++publicAttempts>60)return send(res,429,{error:'Limite de teste. Aguarde um minuto.'});
+   try{return send(res,200,await intent.publicAction(req.url.split('/').pop(),await jsonBody(req)));}
+   catch(e){return send(res,e instanceof RangeError?400:503,{error:e instanceof RangeError?e.message:'Base de testes indisponível.'});}
+  }
   if(req.url!=='/api/stage')return send(res,404,{error:'Rota indisponível.'});
   if(req.method!=='POST')return send(res,405,{error:'Método não permitido.'});
   if(ownerAuth.requested){
@@ -63,6 +76,11 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
   busy=true;actions++;
   try{
    const body=await jsonBody(req);
+   if(body.action==='search-public-intent'&&exact(body,'action,query,location'))return send(res,200,await searchPublicIntent(body,{env,clock}));
+   if(['search-intent','create-intent-link'].includes(body.action)){
+    if(!ownerAuth.requested||!ownerAuth.configured||!ownerAuth.session(req))return send(res,401,{error:'Login do proprietário obrigatório.'});
+    return send(res,200,await intent.owner(body));
+   }
    if(body.action==='scan-public'&&exact(body,'action,query,location')){
     productRadarInput(body);
     return send(res,200,await search(body));
@@ -96,5 +114,7 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const port=Number(process.env.PORT||10000);
  if(!Number.isSafeInteger(port)||port<1||port>65535||!renderStageEnabled(process.env))throw Error('Invalid isolated staging runtime');
- createStageServer().listen(port,'0.0.0.0');
+ let intentStore=null;
+ try{intentStore=await createPostgresIntentStore(process.env);}catch{console.warn('Base de intenção isolada não configurada; módulo indisponível.');}
+ createStageServer({intentStore}).listen(port,'0.0.0.0');
 }
