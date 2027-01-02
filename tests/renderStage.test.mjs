@@ -365,3 +365,10 @@ test('catalog terminology recognizes ultrasonic transmission, not unrelated acce
  assert.equal(compatibleProduct('gel condutor','AQUECEDOR GEL CONDUTOR'),false);
  assert.equal(compatibleProduct('aquecedor gel condutor','AQUECEDOR GEL CONDUTOR'),true);
 });
+
+test('multi-modality scan stops immediately on provider refusal, preserving the reported reason',async()=>{
+ const {productRadar}=await import('../src/server/productRadar.js');
+ let calls=0;
+ const r=await productRadar({query:'gel',location:'Brasil'},{modalities:[6,8],transport:async()=>{calls++;return new Response(null,{status:401});}});
+ assert.equal(calls,1);assert.equal(r.publicDemand.reason,'HTTP 401');assert.equal(r.publicDemand.failures,1);assert.equal(r.publicDemand.status,'unavailable');
+});

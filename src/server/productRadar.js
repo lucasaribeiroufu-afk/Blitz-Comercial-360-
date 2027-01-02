@@ -133,10 +133,13 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
  const params=new URLSearchParams({dataFinal:day(now+30*86400000),codigoModalidadeContratacao:'6',pagina:'1',tamanhoPagina:'50'});
  if(uf)params.set('uf',uf);
  try{
-  const noticeLists=await Promise.allSettled(modalities.map(m=>{const p=new URLSearchParams(params);p.set('codigoModalidadeContratacao',String(m));return get('/api/consulta/v1/contratacoes/proposta?'+p);}));
-  const notices=noticeLists.flatMap(r=>r.status==='fulfilled'?r.value:[]);
-  for(const r of noticeLists)if(r.status==='rejected')failure(r.reason);
-  if(noticeLists.some(r=>r.status==='rejected'&&/^HTTP (401|403|429)$/.test(r.reason?.message||'')))throw new Error('budget');
+  let notices=[],refused=false;
+  for(const m of modalities){
+   const p=new URLSearchParams(params);p.set('codigoModalidadeContratacao',String(m));
+   try{notices.push(...await get('/api/consulta/v1/contratacoes/proposta?'+p));}
+   catch(e){if(failure(e)){refused=true;break;}}
+  }
+  if(refused)notices=[];
   reports.notices=notices.length;
   const filtered=notices.flatMap(n=>{
    const id=/^(\d{14})-1-(\d{1,9})\/(\d{4})$/.exec(n?.numeroControlePNCP||'');
