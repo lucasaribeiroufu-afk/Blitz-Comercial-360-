@@ -225,9 +225,9 @@ test('public interest discovery is product-agnostic, credential-gated and never 
  assert.equal(no.status,'discovery_not_configured');assert.equal(calls,0);
  assert.ok(no.plans.every(x=>x.query.includes(b.query)&&x.query.includes(b.location)));
  assert.equal(no.identityAvailable,false);
- const yes=await searchPublicIntent({query:'Gel físio',location:'Brasil'},{env:{BLITZ_ATIVA_SEARXNG_AUTH_TOKEN:'test-only'},read:async(url,options)=>{
-  calls++;assert.equal(new URL(url).origin,'https://blitz-searxng.onrender.com');assert.equal(options.authorization,'Bearer test-only');
-  return {status:200,body:JSON.stringify({results:[{url:'https://example.org/post',title:'quero comprar',content:'telefone fictício'},{url:'https://127.0.0.1/private'},{url:'https://example.org/post'}]})};
+ const yes=await searchPublicIntent({query:'Gel físio',location:'Brasil'},{env:{BLITZ_STAGE_SEARCH_TOKEN:'a'.repeat(64)},read:async(url,options)=>{
+  calls++;assert.equal(new URL(url).origin,'https://blitz-searxng.onrender.com');assert.equal(options.authorization,'Bearer '+'a'.repeat(64));
+  return {status:200,body:JSON.stringify({results:[{url:'https://example.org/post',title:'quero comprar',content:'telefone fictício'},{url:'https://127.0.0.1/private'},{url:'https://example.org/post'},{url:'https://instagram.com/example'}]})};
  }});
  assert.equal(calls,2);assert.equal(yes.candidates.length,1);assert.equal(yes.candidates[0].status,'reference_requires_original_review');
  assert.equal(yes.candidates[0].content,undefined);assert.equal(yes.candidates[0].purchaseConfirmed,false);
