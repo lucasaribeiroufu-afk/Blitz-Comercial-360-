@@ -256,3 +256,13 @@ test('Supabase staging pins the official root CA and rejects unexpected DSN',asy
   await isolated.close();
  }
 });
+
+test('invitation deadline is exactly 24 hours from one clock sample',async()=>{
+ const {createIntentService}=await import('../render-stage/intent-stage.mjs');
+ let ticks=0, row;
+ const service=createIntentService({origin,clock:()=>now+(++ticks),store:{async issue(q){row=q;}}});
+ const r=await service.owner({action:'create-intent-link',query:'Produto de teste',location:'Brasil',buyerType:'pj'});
+ assert.equal(ticks,1);
+ assert.equal(Date.parse(r.expiresAt)-Date.parse(row.createdAt),86400000);
+ assert.equal(row.inviteUntil,r.expiresAt);
+});

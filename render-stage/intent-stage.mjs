@@ -37,7 +37,7 @@ export function createIntentService({store,origin,clock=Date.now}={}){
    return {status:'test_only',synthetic:true,product:q.product,region:q.region,buyerType:q.buyerType,candidates,realBuyers:0,contactAuthorized:false,purchaseConfirmed:false};
   }
   if(body.action!=='create-intent-link')invalid('Operação inválida.');
-  const raw=token(),id=randomUUID(),until=new Date(clock()+86400000).toISOString();
+  const raw=token(),id=randomUUID(),until=new Date(Date.parse(now)+86400000).toISOString();
   await store.issue({...q,id,inviteHash:hash(raw),createdAt:now,inviteUntil:until});
   return {status:'test_only',synthetic:true,link:origin+'/interesse#'+raw,expiresAt:until,contactAuthorized:false,purchaseConfirmed:false};
  }
