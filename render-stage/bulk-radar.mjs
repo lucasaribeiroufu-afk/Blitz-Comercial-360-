@@ -11,7 +11,7 @@ export function bulkInput(body){
  if(typeof minimumQuantity!=='number'||!Number.isFinite(minimumQuantity)||minimumQuantity<0||minimumQuantity>1e9||typeof minimumValue!=='number'||!Number.isFinite(minimumValue)||minimumValue<0||minimumValue>1e12||!allowedUnits.has(unit)||!Number.isInteger(page)||page<1||page>20||!Number.isInteger(batch)||batch<1||batch>3)throw new RangeError('Quantidade, valor, unidade ou página inválida.');
  return {...input,minimumQuantity,minimumValue,unit,page,batch};
 }
-function unitKind(unit){
+export function unitKind(unit){
  const u=fold(unit).replace(/^1(?:[,.]0+)?\s+/,'');
  if(/^(?:unidade|unidades|un|und)$/.test(u))return 'unit';
  if(/^(?:kg|quilogramas?|quilos?)$/.test(u))return 'kg';
@@ -34,7 +34,7 @@ async function indexJson(response){
 export async function bulkRadar(body,{transport=fetch,clock=Date.now,budgetMs=26000,cache=transport===fetch&&clock===Date.now?liveIndexCache:new Map()}={}){
  const input=bulkInput(body),start=clock(),deadline=start+budgetMs;
  if(!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>26000)throw new RangeError('Invalid budget');
- const stats={indexTotal:null,indexObservedAt:null,indexReturned:0,uniqueReferences:0,noticesChecked:0,itemsExamined:0,compatibleItems:0,belowMinimum:0,unknownQuantity:0,unitMismatch:0,unknownValue:0,failures:0,requests:0,indexStatus:'unavailable',stopped:null};
+ const stats={indexTotal:null,indexObservedAt:null,indexReturned:0,uniqueReferences:0,noticesChecked:0,itemsExamined:0,compatibleItems:0,belowMinimum:0,unknownQuantity:0,unitMismatch:0,unknownValue:0,failures:0,requests:0,indexStatus:'unavailable',stopped:null,lastFailure:null};
  const candidates=[],seen=new Set(),blocked=new Set([401,403,429]);let halted=false;
  const base=()=>({product:input.product,location:input.location,filters:{minimumQuantity:input.minimumQuantity,minimumValue:input.minimumValue,unit:input.unit,page:input.page,batch:input.batch},source:'PNCP · índice público experimental + API oficial',...stats,candidates:candidates.sort((a,b)=>(b.estimatedTotal??-1)-(a.estimatedTotal??-1)||(a.sourceUrl.localeCompare(b.sourceUrl)||a.itemNumber-b.itemNumber)).slice(0,50),limited:true,purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,observedAt:new Date(start).toISOString(),elapsedMs:Math.max(0,clock()-start)});
  async function get(url,opts={}){
@@ -43,6 +43,7 @@ export async function bulkRadar(body,{transport=fetch,clock=Date.now,budgetMs=26
   stats.requests++;
   const timeout=AbortSignal.timeout(Math.max(1,Math.min(6500,deadline-clock())));
   const r=await transport(url,{...opts,method:'GET',redirect:'error',signal:opts.signal?AbortSignal.any([opts.signal,timeout]):timeout,headers:{Accept:'application/json'}});
+  if(!r.ok)stats.lastFailure='HTTP '+r.status;
   if(blocked.has(r.status)){halted=true;stats.stopped='HTTP '+r.status;}
   return r;
  }

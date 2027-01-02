@@ -7,6 +7,7 @@ import {createIntentService,createPostgresIntentStore,intentFailureCategory} fro
 import {searchPublicIntent} from './public-intent.mjs';
 import {reviewProcurement} from './procurement-review.mjs';
 import {bulkRadar,bulkInput} from './bulk-radar.mjs';
+import {catalogRadar,catalogInput} from './catalog-radar.mjs';
 import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
 import {loadRegionalReviewArtifact,projectRegionalReport,prospectTransferConfig,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
@@ -33,7 +34,7 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=body=>productRadar(body,{modalities:[6,8]}),businessSearch=liveBusinessRadar,bulkSearch=bulkRadar,procurementReview=reviewProcurement,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=body=>productRadar(body,{modalities:[6,8]}),businessSearch=liveBusinessRadar,bulkSearch=bulkRadar,catalogSearch=catalogRadar,procurementReview=reviewProcurement,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
  let busy=false,actions=0;
  const ownerAuth=createOwnerAuth({env,origin:ORIGIN,clock,providerFetch});
  const intent=createIntentService({store:intentStore,origin:ORIGIN,clock});
@@ -83,6 +84,9 @@ export function createStageServer({env=process.env,clock=Date.now,search=body=>p
    if(['search-intent','create-intent-link'].includes(body.action)){
     if(!ownerAuth.requested||!ownerAuth.configured||!ownerAuth.session(req))return send(res,401,{error:'Login do proprietário obrigatório.'});
     try{return send(res,200,await intent.owner(body));}catch(e){if(e instanceof RangeError)throw e;console.warn('Blitz intent store: '+intentFailureCategory(e));return send(res,503,{error:'Base de pedidos temporariamente indisponível.'});}
+   }
+   if(body.action==='scan-catalog'&&exact(body,'action,query,location,minimumQuantity,minimumValue,unit,page,catalogCode')){
+    catalogInput(body);return send(res,200,await catalogSearch(body));
    }
    if(body.action==='scan-bulk'&&exact(body,'action,query,location,minimumQuantity,minimumValue,unit,page,batch')){
     bulkInput(body);return send(res,200,await bulkSearch(body));

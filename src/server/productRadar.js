@@ -82,10 +82,10 @@ export function pncpNoticeSource(raw){
  const [cnpj,year,seq]=[m[1],m[2],Number(m[3])];
  return {url:ORIGIN+'/app/editais/'+cnpj+'/'+year+'/'+seq,cnpj,year,seq,path:'/orgaos/'+cnpj+'/compras/'+year+'/'+seq};
 }
-export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now,maxMatches=30}={}){
+export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now,maxMatches=30,targetItem=null,expectedCatalogCode=null}={}){
  const input=productRadarInput(body),ref=pncpNoticeSource(body.sourceUrl),now=clock();
  if(!ref)throw new RangeError('URL PNCP inválida.');
- if(!Number.isSafeInteger(maxMatches)||maxMatches<1||maxMatches>100)throw new RangeError('Invalid result bound');
+ if(!Number.isSafeInteger(maxMatches)||maxMatches<1||maxMatches>100||targetItem!==null&&(!Number.isSafeInteger(targetItem)||targetItem<1||targetItem>1000000)||expectedCatalogCode!==null&&(!Number.isSafeInteger(expectedCatalogCode)||expectedCatalogCode<1))throw new RangeError('Invalid result bound');
  const base={product:input.product,location:input.location,sourceUrl:ref.url,sourceHost:'pncp.gov.br',observedAt:new Date(now).toISOString(),purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,organizationIdentityVerified:false};
  async function get(path){
   const r=await transport(ORIGIN+path,{method:'GET',redirect:'error',signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'}});
@@ -103,17 +103,19 @@ export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now,maxM
   if(now>=e)return {...base,status:'expired'};
   if(o>now)return {...base,status:'opening_time_not_verified'};
   const matches=[],seen=new Set();let examined=0,limited=false;
-  for(let page=1;page<=2;page++){
-   const items=await get('/api/pncp/v1'+ref.path+'/itens?pagina='+page+'&tamanhoPagina=50');
+  for(let page=1;page<=(targetItem===null?2:1);page++){
+   const result=await get('/api/pncp/v1'+ref.path+'/itens'+(targetItem===null?'?pagina='+page+'&tamanhoPagina=50':'/'+targetItem));
+   const items=targetItem===null?result:[result];
    if(!Array.isArray(items)||items.length>50)throw Error('format');
    examined+=items.length;
    for(const x of items){
-    if(!Number.isSafeInteger(x?.numeroItem)||x.numeroItem<1||seen.has(x.numeroItem)||typeof x.descricao!=='string')continue;
+    if(!Number.isSafeInteger(x?.numeroItem)||x.numeroItem<1||seen.has(x.numeroItem)||typeof x.descricao!=='string'||targetItem!==null&&x.numeroItem!==targetItem)continue;
+    if(expectedCatalogCode!==null&&x.catalogoCodigoItem!=null&&String(x.catalogoCodigoItem).trim()!==''&&String(x.catalogoCodigoItem)!==String(expectedCatalogCode))continue;
     seen.add(x.numeroItem);
     if(x.situacaoCompraItemId!=null&&x.situacaoCompraItem!=null&&String(x.situacaoCompraItemId)!==String(x.situacaoCompraItem))continue;
     if(!openStatus(x.situacaoCompraItemId??x.situacaoCompraItem,x.situacaoCompraItemNome,['em andamento'])||x.temResultado===true)continue;
     const description=x.descricao+(typeof x.informacaoComplementar==='string'?' '+x.informacaoComplementar:'');
-    if(!compatibleProduct(input.product,description))continue;
+    if(!compatibleProduct(input.product,description+(typeof x.unidadeMedida==='string'?' '+x.unidadeMedida:'')))continue;
     matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),...itemCommercialFields(x)});
    }
    if(items.length<50)break;

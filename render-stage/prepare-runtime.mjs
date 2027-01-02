@@ -12,6 +12,7 @@ const sources=[
   "render-stage/public-intent.mjs",
   "render-stage/procurement-review.mjs",
   "render-stage/bulk-radar.mjs",
+  "render-stage/catalog-radar.mjs",
   "src/server/quoteIntent.js",
   "render-stage/interesse.html",
   "render-stage/intent-form.js",

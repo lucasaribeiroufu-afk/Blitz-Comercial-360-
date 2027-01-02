@@ -416,3 +416,37 @@ test('bulk batches reuse bounded index references only, refresh official items e
  assert.equal(a.noticesChecked,1);assert.equal(a.indexStatus,'cached_references');assert.equal(indexCalls,1);assert.equal(details,9);
  assert.equal(cache.size,1);
 });
+
+test('CATMAT discovery verifies exact original item rather than historical listing or supplier data',async()=>{
+ const {catalogRadar}=await import('../render-stage/catalog-radar.mjs');
+ const input={query:'gel para ultrassom',location:'Brasil',minimumQuantity:1000,minimumValue:0,unit:'all',page:1,catalogCode:438929};
+ const active='15126437000305-1-005141/2026',expired='56023443000152-1-000786/2026';
+ const row=(control,cnpj,item,quantity)=>({numeroControlePNCPCompra:control,orgaoEntidadeCnpj:cnpj,numeroItemPncp:item,codItemCatalogo:438929,situacaoCompraItem:'1',quantidade:quantity,nomeFornecedor:'PRIVATE_TEST_DO_NOT_PROJECT'});
+ const paths=[];
+ const transport=async url=>{
+  const u=new URL(url);paths.push(u.pathname);
+  if(u.origin==='https://dadosabertos.compras.gov.br'){
+   if(u.pathname.includes('modulo-material'))return Response.json({resultado:[{codigoItem:438929,statusItem:true,descricaoItem:'Gel para exame médico'}]});
+   return Response.json({totalRegistros:3,resultado:[row(expired,'56023443000152',4,22317),row(active,'15126437000305',58,6329),{...row(active,'15126437000305',59,8000),situacaoCompraItem:'2'}]});
+  }
+  assert.equal(u.origin,'https://pncp.gov.br');
+  const isActive=u.pathname.includes('15126437000305');
+  if(u.pathname.includes('/api/consulta/'))return Response.json({numeroControlePNCP:isActive?active:expired,orgaoEntidade:{cnpj:isActive?'15126437000305':'56023443000152',razaoSocial:'Organização de teste'},unidadeOrgao:{municipioNome:'Natal',ufSigla:'RN'},situacaoCompraId:1,situacaoCompraNome:'Divulgada no PNCP',dataPublicacaoPncp:'2026-12-17T04:00:00',dataAberturaProposta:'2026-12-17T05:00:00',dataEncerramentoProposta:isActive?'2027-01-07T09:00:00':'2026-12-29T09:00:00'});
+  assert.match(u.pathname,/\/itens\/58$/);
+  return Response.json({numeroItem:58,descricao:'GEL CONDUTOR PARA ULTRASSONOGRAFIA. FRASCO 240 A 300 GRAMAS',catalogoCodigoItem:'438929',quantidade:6329,unidadeMedida:'Frasco G',valorUnitarioEstimado:0,valorTotal:0,orcamentoSigiloso:true,situacaoCompraItem:1,situacaoCompraItemNome:'Em andamento'});
+ };
+ const r=await catalogRadar(input,{transport,clock:()=>now});
+ assert.equal(r.candidates.length,1);assert.equal(r.candidates[0].quantity,6329);assert.equal(r.candidates[0].estimatedTotal,null);assert.equal(r.noticesChecked,2);assert.equal(r.itemsExamined,1);assert.equal(r.openHints,2);assert.equal(r.contactAuthorized,false);assert.equal(JSON.stringify(r).includes('PRIVATE_TEST'),false);
+ assert.ok(!paths.some(p=>p.endsWith('/itens/4')));
+ const filtered=await catalogRadar({...input,minimumValue:1},{transport,clock:()=>now});assert.equal(filtered.candidates.length,0);assert.equal(filtered.unknownValue,1);
+});
+test('CATMAT action is owner-only, strictly bounded, rejects catalog mismatch and stops on refusal',async()=>{
+ const {catalogInput,catalogRadar}=await import('../render-stage/catalog-radar.mjs');
+ const b={action:'scan-catalog',query,location,minimumQuantity:100,minimumValue:0,unit:'all',page:1,catalogCode:438929};
+ assert.throws(()=>catalogInput({...b,catalogCode:'438929'}),RangeError);
+ let requests=0;const r=await catalogRadar(b,{transport:async()=>{requests++;return new Response(null,{status:403});}});assert.equal(requests,1);assert.equal(r.stopped,'HTTP 403');assert.equal(r.status,'discovery_unavailable');
+ const no=await catalogRadar(b,{transport:async()=>Response.json({resultado:[{codigoItem:438929,statusItem:false}]})});assert.equal(no.status,'catalog_not_verified');
+ let calls=0;await using({env,clock:()=>now,catalogSearch:async()=>{calls++;return {candidates:[],purchaseConfirmed:false};}},async(_,post)=>{
+  assert.equal((await post(b,'')).status,401);assert.equal((await post({...b,sourceUrl:'https://example.com'})).status,400);assert.equal((await post({...b,catalogCode:0})).status,400);assert.equal((await post(b)).status,200);assert.equal(calls,1);
+ });
+});
