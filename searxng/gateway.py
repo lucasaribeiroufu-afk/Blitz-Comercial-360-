@@ -1,6 +1,9 @@
 """Restrict search to the Blitz Firebase project and bound anonymous resource use."""
 from collections import deque
 import os
+import hashlib
+import hmac
+import re
 import threading
 import time
 
@@ -36,6 +39,21 @@ def bridge_subject(token):
     return 'github-bridge:1370352654'
 
 REQUESTS = deque()
+STAGE_DIGEST = os.environ.get('BLITZ_STAGE_SEARCH_SHA256', '')
+STAGE_SUFFIXES = (
+    '("solicitação de cotação" OR "pedido de cotação" OR "aviso de compra")',
+    '("procuro fornecedor" OR "solicito orçamento" OR "chamada de fornecedores")',
+)
+def stage_identity(token):
+    return (bool(re.fullmatch(r'[a-f0-9]{64}', STAGE_DIGEST))
+        and bool(re.fullmatch(r'[a-f0-9]{64}', token))
+        and hmac.compare_digest(hashlib.sha256(token.encode()).hexdigest(), STAGE_DIGEST))
+
+def stage_query_allowed(query):
+    # Exact templated public procurement search, not arbitrary queries or user lookups.
+    match = re.fullmatch(r'"([\w .,/()%-]{1,120})"(?:(?: "([\w .,/()%-]{2,110})"))? (.+)', query)
+    return bool(match and match[3] in STAGE_SUFFIXES and any(c.isalpha() for c in match[1]))
+
 
 
 @app.before_request
@@ -47,18 +65,27 @@ def authorize_search():
     if not PROJECT:
         return jsonify(error='Firebase project configuration required'), 503
     token = request.headers.get('Authorization', '').removeprefix('Bearer ')
-    try:
-        key = KEYS.get_signing_key_from_jwt(token).key
-        claims = jwt.decode(token, key, algorithms=['RS256'], audience=PROJECT,
-                            issuer=f'https://securetoken.google.com/{PROJECT}',
-                            options={'require': ['exp', 'iat', 'sub', 'aud', 'iss']})
-        if not claims['sub'] or len(claims['sub']) > 128:
-            raise jwt.InvalidTokenError('Invalid subject')
-    except Exception:
+    stage = request.headers.get('Authorization', '').startswith('Bearer ') and stage_identity(token)
+    if stage:
+        if (not stage_query_allowed(request.args.get('q', '')) or
+            set(request.args) != {'q', 'format', 'language'} or
+            request.args.get('language') != 'pt-BR' or
+            any(len(request.args.getlist(key)) != 1 for key in request.args)):
+            return jsonify(error='Stage query outside approved scope'), 400
+        claims = {'sub': 'blitz-stage-public-procurement'}
+    else:
         try:
-            claims = {'sub': bridge_subject(token)}
+            key = KEYS.get_signing_key_from_jwt(token).key
+            claims = jwt.decode(token, key, algorithms=['RS256'], audience=PROJECT,
+                                issuer=f'https://securetoken.google.com/{PROJECT}',
+                                options={'require': ['exp', 'iat', 'sub', 'aud', 'iss']})
+            if not claims['sub'] or len(claims['sub']) > 128:
+                raise jwt.InvalidTokenError('Invalid subject')
         except Exception:
-            return jsonify(error='Valid Blitz session required'), 401
+            try:
+                claims = {'sub': bridge_subject(token)}
+            except Exception:
+                return jsonify(error='Valid Blitz session required'), 401
     query = request.args.get('q', '')
     if not query.strip() or len(query) > 600 or request.args.get('format') != 'json':
         return jsonify(error='Invalid search parameters'), 400
@@ -70,6 +97,6 @@ def authorize_search():
     with LOCK:
         while REQUESTS and REQUESTS[0][0] <= now - 60:
             REQUESTS.popleft()
-        if len(REQUESTS) >= 40 or sum(user == claims['sub'] for _, user in REQUESTS) >= 20:
+        if len(REQUESTS) >= 40 or sum(user == claims['sub'] for _, user in REQUESTS) >= (8 if stage else 20):
             return jsonify(error='Search rate limit reached'), 429
         REQUESTS.append((now, claims['sub']))
