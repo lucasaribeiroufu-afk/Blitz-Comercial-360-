@@ -2,7 +2,14 @@
 // No contacts, personal data persistence, or result suppliers projected.
 import {productRadarInput,pncpNoticeSource,reviewPncpNotice} from '../src/server/productRadar.js';
 import {bulkInput,unitKind} from './bulk-radar.mjs';
+import {rawRead} from '../blitz-ativa/http.js';
 const DATA='https://dadosabertos.compras.gov.br',PNCP='https://pncp.gov.br';
+// The federal data API can be slow; use the existing bounded institutional reader.
+async function defaultTransport(url,opts){
+ if(new URL(url).origin!==DATA)return fetch(url,opts);
+ const r=await rawRead(url,{timeout:opts.timeoutMs,maxBytes:1000000});
+ return new Response([204,205,304].includes(r.status)?null:r.body,{status:r.status,headers:{'Content-Type':r.headers?.['content-type']||'text/plain'}});
+}
 const day=ms=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(ms));
 export function catalogInput(body){
  const input=bulkInput({...body,batch:1});
@@ -25,9 +32,9 @@ function reference(row,code){
  if(!ref)return null;
  return {url:ref.url,item:row.numeroItemPncp,quantity:Number.isFinite(row.quantidade)?row.quantidade:0};
 }
-export async function catalogRadar(body,{transport=fetch,clock=Date.now,budgetMs=30000}={}){
+export async function catalogRadar(body,{transport=defaultTransport,clock=Date.now,budgetMs=32000}={}){
  const input=catalogInput(body),start=clock(),deadline=start+budgetMs;
- if(!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>30000)throw new RangeError('Invalid budget');
+ if(!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>32000)throw new RangeError('Invalid budget');
  const stats={catalog:null,indexTotal:null,indexReturned:0,openHints:0,noticesChecked:0,itemsExamined:0,compatibleItems:0,belowMinimum:0,unitMismatch:0,unknownValue:0,unknownQuantity:0,failures:0,requests:0,stopped:null,lastFailure:null};
  const candidates=[],seen=new Set();let halted=false;
  const base=()=>({product:input.product,location:input.location,source:'Dados Abertos Compras.gov.br · CATMAT + PNCP original',filters:{catalogCode:input.catalogCode,minimumQuantity:input.minimumQuantity,minimumValue:input.minimumValue,unit:input.unit,page:input.page},window:{from:day(start-31*86400000),to:day(start)},...stats,candidates:candidates.sort((a,b)=>(b.estimatedTotal??-1)-(a.estimatedTotal??-1)||a.sourceUrl.localeCompare(b.sourceUrl)).slice(0,30),limited:true,purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,observedAt:new Date(start).toISOString(),elapsedMs:Math.max(0,clock()-start)});
@@ -35,8 +42,9 @@ export async function catalogRadar(body,{transport=fetch,clock=Date.now,budgetMs
   if(halted||clock()>=deadline||stats.requests>=18){stats.stopped||='budget';throw Error('budget');}
   if(![DATA,PNCP].includes(new URL(url).origin))throw Error('origin');
   stats.requests++;
-  const timeout=AbortSignal.timeout(Math.max(1,Math.min(new URL(url).origin===DATA?11000:6500,deadline-clock())));
-  let r;try{r=await transport(url,{...opts,method:'GET',redirect:'error',signal:opts.signal?AbortSignal.any([opts.signal,timeout]):timeout,headers:{Accept:'application/json'}});}catch(e){stats.lastFailure='transport_or_timeout';throw e;}
+  const timeoutMs=Math.max(1,Math.min(new URL(url).origin===DATA?14000:6500,deadline-clock()));
+  const timeout=AbortSignal.timeout(timeoutMs);
+  let r;try{r=await transport(url,{...opts,method:'GET',redirect:'error',timeoutMs,signal:opts.signal?AbortSignal.any([opts.signal,timeout]):timeout,headers:{Accept:'application/json'}});}catch(e){stats.lastFailure='transport_or_timeout';throw e;}
   if(!r.ok)stats.lastFailure='HTTP '+r.status;
   if([401,403,429].includes(r.status)){halted=true;stats.stopped='HTTP '+r.status;}
   return r;
