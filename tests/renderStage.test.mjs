@@ -276,3 +276,52 @@ test('index signal rejects unrelated, selling-only, wrong region and wrong quant
  assert.equal(relevantIndexReference(match,input),true);
  for(const item of [{title:'Rua em Belo Horizonte',content:'CEP'},{title:'Gel para massagem 5 kg',content:'Uberlândia – promoção venda'}, {...match,content:'Belo Horizonte'}, {...match,title:'Pedido de cotação – gel para massagem 1 kg'}])assert.equal(relevantIndexReference(item,input),false);
 });
+
+test('public procurement review route is owner protected and accepts exact fields only',async()=>{
+ let calls=0;
+ const b={action:'review-procurement',query,location,sourceUrl:'https://example.org.br/compras/aviso-1'};
+ await using({env,clock:()=>now,procurementReview:async input=>{calls++;assert.deepEqual(input,b);return {status:'documented_open_request',purchaseConfirmed:false,contactAuthorized:false};}},async(_,post)=>{
+  assert.equal((await post(b,'')).status,401);
+  assert.equal((await post({...b,contact:'ficticio@example.test'})).status,400);
+  assert.equal(calls,0);
+  const r=await post(b);assert.equal(r.status,200);assert.equal((await r.json()).purchaseConfirmed,false);assert.equal(calls,1);
+ });
+});
+
+test('procurement classifier rejects ambiguous and expired notices on 30 synthetic labelled cases',async()=>{
+ const {classifyProcurement}=await import('../render-stage/procurement-review.mjs');
+ const {productRadarInput}=await import('../src/server/productRadar.js');
+ const base='Contratação aberta. Publicado 28 de dezembro de 2026. Propostas: de 28 de dezembro de 2026 a 4 de janeiro de 2027, até 17h (horário de Brasília).';
+ let accepted=0,rejected=0;
+ for(const product of ['Papel sulfite A4','Gel para massagem 5 kg','Bomba hidráulica','Tênis esportivo','Embalagem plástica']){
+  const input=productRadarInput({query:product,location:'Brasil'});
+  const title='Cotação de preços nº 1/2026 – aquisição de '+product;
+  const fixtures=[
+   [{title,body:base},now,true],
+   [{title,body:base},Date.parse('2027-01-04T20:00:00Z'),false],
+   [{title:'Venda promocional '+product,body:base},now,false],
+   [{title:'Cotação de preços de item incompatível',body:base},now,false],
+   [{title,body:base+' Contratação suspensa.'},now,false],
+   [{title,body:base.replace('4 de janeiro de 2027','31 de fevereiro de 2027')},now,false],
+  ];
+  for(const [doc,time,expected] of fixtures){
+   const actual=classifyProcurement(doc,input,time).status==='documented_open_request';
+   assert.equal(actual,expected,product+' '+JSON.stringify(doc));if(actual)accepted++;else rejected++;
+  }
+ }
+ assert.equal(accepted,5);assert.equal(rejected,25);
+ const input=productRadarInput({query:'Papel sulfite A4',location:'Uberlândia - MG'}),title='Cotação de preços: aquisição de papel sulfite A4';
+ assert.equal(classifyProcurement({title,body:base+' Sede Uberlândia - MG'},input,now).status,'region_not_verified');
+ assert.equal(classifyProcurement({title,body:base+' Local de entrega: Uberlândia - MG'},input,now).status,'documented_open_request');
+});
+
+test('procurement source rejects private, social, query and non-procurement URLs and emits no contact or page body',async()=>{
+ const {reviewProcurement,procurementSource}=await import('../render-stage/procurement-review.mjs');
+ for(const u of ['http://example.com.br/compras/1','https://127.0.0.1/compras/1','https://example.com.br/perfil','https://example.com.br/compras/1?token=x','https://user:secret@example.com.br/compras/1','https://example.com.br/compras/1#x','https://instagram.com/compras/1'])assert.throws(()=>procurementSource(u),RangeError);
+ const url='https://example.org.br/compras/aviso-1',b={query:'Bomba hidráulica',location:'Brasil',sourceUrl:url};
+ const doc={url,title:'Cotação de preços de bomba hidráulica',body:'Contratação aberta. Publicado 28 de dezembro de 2026. De 28 de dezembro de 2026 a 4 de janeiro de 2027, até 17h (horário de Brasília). Contato ficticio@example.test',fetchedAt:new Date(now).toISOString()};
+ const result=await reviewProcurement(b,{clock:()=>now,crawl:async()=>({pages:[{url,status:'collected'}],documents:[doc]})});
+ assert.equal(result.status,'documented_open_request');assert.equal(result.organizationIdentityVerified,false);assert.equal(result.commercialReady,false);assert.equal(result.contactAuthorized,false);assert.doesNotMatch(JSON.stringify(result),/ficticio|example\.test|Contato/);
+ const blocked=await reviewProcurement(b,{clock:()=>now,crawl:async()=>({pages:[{url,status:'blocked'}],documents:[]})});
+ assert.equal(blocked.status,'source_blocked');
+});

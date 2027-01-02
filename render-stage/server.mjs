@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {createOwnerAuth} from './owner-auth.mjs';
 import {createIntentService,createPostgresIntentStore,intentFailureCategory} from './intent-stage.mjs';
 import {searchPublicIntent} from './public-intent.mjs';
+import {reviewProcurement} from './procurement-review.mjs';
 import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
 import {loadRegionalReviewArtifact,projectRegionalReport,prospectTransferConfig,transferReviewedProspects,ProspectTransferError} from '../src/server/regionalProspectTransfer.js';
@@ -31,7 +32,7 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,procurementReview=reviewProcurement,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
  let busy=false,actions=0;
  const ownerAuth=createOwnerAuth({env,origin:ORIGIN,clock,providerFetch});
  const intent=createIntentService({store:intentStore,origin:ORIGIN,clock});
@@ -77,6 +78,7 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
   try{
    const body=await jsonBody(req);
    if(body.action==='search-public-intent'&&exact(body,'action,query,location'))return send(res,200,await searchPublicIntent(body,{env,clock}));
+   if(body.action==='review-procurement'&&exact(body,'action,query,location,sourceUrl'))return send(res,200,await procurementReview(body,{clock}));
    if(['search-intent','create-intent-link'].includes(body.action)){
     if(!ownerAuth.requested||!ownerAuth.configured||!ownerAuth.session(req))return send(res,401,{error:'Login do proprietário obrigatório.'});
     try{return send(res,200,await intent.owner(body));}catch(e){if(e instanceof RangeError)throw e;console.warn('Blitz intent store: '+intentFailureCategory(e));return send(res,503,{error:'Base de pedidos temporariamente indisponível.'});}

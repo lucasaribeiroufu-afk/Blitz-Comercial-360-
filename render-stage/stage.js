@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('public-intent'),$('intent-search'),$('intent-link'),$('transfer')];
+const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('public-intent'),$('intent-search'),$('intent-link'),$('procurement'),$('transfer')];
 let selection=null,busy=false,authMode='checking',authenticated=false;
 async function syncAuth(){
  try{
@@ -16,7 +16,7 @@ $('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/lo
 function disable(){$('logout').disabled=busy;for(const b of buttons)b.disabled=busy||!(authenticated||(authMode==='temporary'&&/^[a-f0-9]{64}$/.test($('token').value)))||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
 function clear(){selection=null;$('list').replaceChildren();$('results').hidden=true;$('transfer').hidden=true;disable();}
-for(const id of ['query','location','token','buyer-type'])$(id).addEventListener('input',clear);
+for(const id of ['query','location','token','buyer-type','source-url'])$(id).addEventListener('input',clear);
 function row(name,url,detail,id){
  const a=document.createElement('article'),label=document.createElement('label');
  if(id){const box=document.createElement('input');box.type='checkbox';box.value=id;box.addEventListener('change',disable);label.append(box);}
@@ -30,12 +30,13 @@ async function action(mode){
  if(!authenticated&&(authMode!=='temporary'||!/^[a-f0-9]{64}$/.test(token))){showStatus('Insira uma credencial de teste válida.');return;}
  if(mode!=='transfer-selection')clear();
  const body={action:mode,...input};
+ if(mode==='review-procurement')body.sourceUrl=$('source-url').value.trim();
  if(['search-intent','create-intent-link'].includes(mode))body.buyerType=$('buyer-type').value;
  if(mode==='transfer-selection'){
   if(!selection||selection.product!==input.query||selection.location!==input.location)return;
   body.selectedIds=[...$('list').querySelectorAll('input:checked')].map(x=>x.value);if(!body.selectedIds.length)return;
  }
- busy=true;disable();for(const id of ['query','location','token','buyer-type'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
+ busy=true;disable();for(const id of ['query','location','token','buyer-type','source-url'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
  try{
   const r=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json',...(authMode==='temporary'?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
   const d=await r.json();if(r.status===401&&authMode==='github'){clear();await syncAuth();}if(!r.ok)throw Error(d.error||'Resposta não confirmada.');
@@ -44,6 +45,12 @@ async function action(mode){
    for(const p of d.plans){const a=document.createElement('a');a.href=p.manualUrl;a.textContent=p.channel+' · pesquisar fonte';a.target='_blank';a.rel='noopener noreferrer';const article=document.createElement('article');article.append(a);$('list').append(article);}
    for(const x of d.candidates)row('Referência para revisão',x.sourceUrl,x.channel+' · '+x.observedAt+' · intenção ainda não verificada');
    showStatus(d.status==='discovery_not_configured'?'Busca automática ainda não conectada. Links de descoberta disponíveis; nenhum comprador identificado.':d.status==='discovery_unavailable'?'Fonte automática indisponível. Nenhum comprador identificado; use os links de revisão.':d.candidates.length+' referências compatíveis para revisão · '+d.rejected+' rejeitadas por falta de correspondência · '+d.failures+' falhas de consulta. Nenhuma compra confirmada.');
+  }else if(mode==='review-procurement'){
+   $('results').hidden=false;$('heading').textContent='Aviso de compra · verificação da fonte';
+   const labels={documented_open_request:'Solicitação de compra documentada, prazo em aberto',product_or_notice_not_verified:'Produto ou tipo de aviso não confirmado',region_not_verified:'Localidade de entrega não confirmada',closed_or_conflicting_status:'Situação encerrada ou contraditória',open_status_not_verified:'Situação aberta não comprovada',deadline_not_verified:'Prazo não comprovado',publication_not_verified:'Publicação não comprovada',expired:'Prazo encerrado',opening_time_not_verified:'Abertura ainda não comprovada',source_blocked:'Fonte restringe leitura',source_unavailable:'Fonte indisponível'};
+   const label=labels[d.status]||'Resultado não confirmado';
+   row(d.sourceHost,d.sourceUrl,label+(d.proposalDeadline?' · prazo '+new Date(d.proposalDeadline).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)':'')+' · verificação '+d.observedAt);
+   showStatus(label+'. Identidade da organização e requisitos técnicos exigem revisão; nenhuma compra confirmada e nenhum contato coletado.');
   }else if(['search-intent','create-intent-link'].includes(mode)){
    if(d.status==='source_unavailable'){showStatus(d.message||'Base de interesse ainda não conectada.');return;}
    if(d.status!=='test_only'||d.synthetic!==true)throw Error('Resposta de homologação não confirmada.');
@@ -74,8 +81,8 @@ async function action(mode){
    showStatus('Sherlock confirmou '+d.added+' novos e '+d.alreadyPresent+' já existentes. Nenhuma mensagem enviada.');
   }
  }catch(e){showStatus(mode==='transfer-selection'?'Transferência não confirmada ou rejeitada. '+e.message+' Não repita automaticamente.':e.message);}
- finally{busy=false;for(const id of ['query','location','token','buyer-type'])$(id).disabled=false;disable();}
+ finally{busy=false;for(const id of ['query','location','token','buyer-type','source-url'])$(id).disabled=false;disable();}
 }
-$('public-intent').addEventListener('click',()=>action('search-public-intent'));$('intent-search').addEventListener('click',()=>action('search-intent'));$('intent-link').addEventListener('click',()=>action('create-intent-link'));$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
+$('procurement').addEventListener('click',()=>action('review-procurement'));$('public-intent').addEventListener('click',()=>action('search-public-intent'));$('intent-search').addEventListener('click',()=>action('search-intent'));$('intent-link').addEventListener('click',()=>action('create-intent-link'));$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
 
 syncAuth();

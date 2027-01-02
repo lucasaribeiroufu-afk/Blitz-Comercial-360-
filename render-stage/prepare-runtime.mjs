@@ -10,6 +10,7 @@ const sources=[
   "render-stage/intent-stage.mjs",
   "render-stage/supabase-root-2021.pem",
   "render-stage/public-intent.mjs",
+  "render-stage/procurement-review.mjs",
   "src/server/quoteIntent.js",
   "render-stage/interesse.html",
   "render-stage/intent-form.js",
