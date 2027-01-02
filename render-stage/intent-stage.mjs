@@ -1,5 +1,6 @@
 // First-party, self-declared test requests only. No tracking, external identity lookup or messages.
-import {createHash,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,X509Certificate} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {normalizePurchaseHorizon,quoteIntent} from '../src/server/quoteIntent.js';
 const token=()=>randomBytes(32).toString('hex');
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -69,8 +70,10 @@ export async function createPostgresIntentStore(env=process.env){
  if(url.protocol!=='postgresql:'||url.pathname!=='/postgres'||url.search||url.hash||!url.password||
     !/^blitz_intent_stage_runtime(?:\.srjknomyfoojjepyburx)?$/.test(decodeURIComponent(url.username))||
     !/^(?:db\.srjknomyfoojjepyburx\.supabase\.co|aws-[0-9]+-us-east-2\.pooler\.supabase\.com)$/.test(url.hostname)||url.port!=='5432')throw Error('Invalid isolated intent storage configuration');
+ const ca=await readFile(new URL('./supabase-root-2021.pem',import.meta.url),'utf8');
+ if(new X509Certificate(ca).fingerprint256!=='80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA')throw Error('Unexpected staging CA certificate');
  const {default:postgres}=await import('postgres');
- const sql=postgres({host:url.hostname,port:5432,database:'postgres',username:decodeURIComponent(url.username),password:decodeURIComponent(url.password),ssl:{rejectUnauthorized:true},max:1,connect_timeout:8,idle_timeout:10,prepare:false});
+ const sql=postgres({host:url.hostname,port:5432,database:'postgres',username:decodeURIComponent(url.username),password:decodeURIComponent(url.password),ssl:{ca,rejectUnauthorized:true},max:1,connect_timeout:8,idle_timeout:10,prepare:false});
  return {
   async issue(q){await sql`insert into blitz_intent_stage.requests(id,invite_hash,product,region,product_key,region_key,buyer_type,created_at,invite_until) values(${q.id},${q.inviteHash},${q.product},${q.region},${q.productKey},${q.regionKey},${q.buyerType},${q.createdAt},${q.inviteUntil})`;},
   async read(h,now){const r=await sql`select product,region,buyer_type as "buyerType",invite_until as "expiresAt" from blitz_intent_stage.requests where invite_hash=${h} and state='issued' and invite_until>${now}::timestamptz and synthetic`;return r[0]||null;},

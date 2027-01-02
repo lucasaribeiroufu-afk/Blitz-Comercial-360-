@@ -8,6 +8,7 @@ const sources=[
   "render-stage/server.mjs",
   "render-stage/owner-auth.mjs",
   "render-stage/intent-stage.mjs",
+  "render-stage/supabase-root-2021.pem",
   "render-stage/public-intent.mjs",
   "src/server/quoteIntent.js",
   "render-stage/interesse.html",

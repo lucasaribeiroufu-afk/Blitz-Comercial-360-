@@ -242,3 +242,15 @@ test('intent diagnostic emits only a fixed category, never the raw exception',as
  assert.equal(intentFailureCategory({code:'postgresql://secret'}),'unclassified');
  assert.equal(intentFailureCategory(null),'unclassified');
 });
+
+test('Supabase staging pins the official root CA and rejects unexpected DSN',async()=>{
+ const {createPostgresIntentStore}=await import('../render-stage/intent-stage.mjs');
+ const {X509Certificate}=await import('node:crypto');
+ const {readFile}=await import('node:fs/promises');
+ const ca=new X509Certificate(await readFile(new URL('../render-stage/supabase-root-2021.pem',import.meta.url)));
+ assert.equal(ca.fingerprint256,'80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA');
+ assert.equal(ca.ca,true);
+ await assert.rejects(createPostgresIntentStore({BLITZ_INTENT_STAGE_DSN:'postgresql://postgres:fake@example.org:5432/postgres'}));
+ const isolated=await createPostgresIntentStore({BLITZ_INTENT_STAGE_DSN:'postgresql://blitz_intent_stage_runtime.srjknomyfoojjepyburx:fake@aws-0-us-east-2.pooler.supabase.com:5432/postgres'});
+ await isolated.close();
+});
