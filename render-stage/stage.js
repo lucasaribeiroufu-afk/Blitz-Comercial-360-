@@ -43,7 +43,7 @@ async function action(mode){
    $('results').hidden=false;$('heading').textContent='Manifestações públicas · descoberta';
    for(const p of d.plans){const a=document.createElement('a');a.href=p.manualUrl;a.textContent=p.channel+' · pesquisar fonte';a.target='_blank';a.rel='noopener noreferrer';const article=document.createElement('article');article.append(a);$('list').append(article);}
    for(const x of d.candidates)row('Referência para revisão',x.sourceUrl,x.channel+' · '+x.observedAt+' · intenção ainda não verificada');
-   showStatus(d.status==='discovery_not_configured'?'Busca automática ainda não conectada. Links de descoberta disponíveis; nenhum comprador identificado.':d.status==='discovery_unavailable'?'Fonte automática indisponível. Nenhum comprador identificado; use os links de revisão.':d.candidates.length+' referências de descoberta; exigem revisão da publicação original. '+d.failures+' falhas de consulta.');
+   showStatus(d.status==='discovery_not_configured'?'Busca automática ainda não conectada. Links de descoberta disponíveis; nenhum comprador identificado.':d.status==='discovery_unavailable'?'Fonte automática indisponível. Nenhum comprador identificado; use os links de revisão.':d.candidates.length+' referências compatíveis para revisão · '+d.rejected+' rejeitadas por falta de correspondência · '+d.failures+' falhas de consulta. Nenhuma compra confirmada.');
   }else if(['search-intent','create-intent-link'].includes(mode)){
    if(d.status==='source_unavailable'){showStatus(d.message||'Base de interesse ainda não conectada.');return;}
    if(d.status!=='test_only'||d.synthetic!==true)throw Error('Resposta de homologação não confirmada.');
