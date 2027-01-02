@@ -1,5 +1,5 @@
 // Read one public procurement notice. No contact extraction, no automated outreach or lead transfer.
-import {productRadarInput,compatibleProduct} from '../src/server/productRadar.js';
+import {productRadarInput,compatibleProduct,pncpNoticeSource,reviewPncpNotice} from '../src/server/productRadar.js';
 import {canonicalUrl} from '../blitz-ativa/config.js';
 const fold=x=>String(x??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+/g,' ').trim();
 const procurement= /\b(?:cotacao|cotacoes|licitacao|licitacoes|edital|editais|compras|contratacoes|contratacao|chamamento|fornecedores|aquisicao)\b/;
@@ -45,7 +45,8 @@ export function classifyProcurement(doc,input,now){
  return {status:'documented_open_request',publishedDate:new Date(pub-10800000).toISOString().slice(0,10),proposalDeadline:new Date(end).toISOString(),signals:['product_in_notice_title','open_status','published_date','future_proposal_deadline',...(input.city?['explicit_delivery_region']:[])]};
 }
 const defaultRead=async (options,settings)=>(await import('./reviewed-page.mjs')).crawlReviewedPage(options,settings);
-export async function reviewProcurement(body,{crawl=defaultRead,clock=Date.now}={}){
+export async function reviewProcurement(body,{crawl=defaultRead,clock=Date.now,transport=fetch}={}){
+ if(pncpNoticeSource(body.sourceUrl))return reviewPncpNotice(body,{clock,transport});
  const input=productRadarInput(body),url=procurementSource(body.sourceUrl),start=clock();
  const base={product:input.product,location:input.location,sourceUrl:url,sourceHost:new URL(url).hostname,purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,organizationIdentityVerified:false,observedAt:new Date(start).toISOString()};
  let result;try{result=await crawl({sources:[url],maxPages:1,maxDepth:0,discover:false},{deadline:Date.now()+22000});}catch{return {...base,status:'source_unavailable'};}

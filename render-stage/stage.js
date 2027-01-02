@@ -47,10 +47,11 @@ async function action(mode){
    showStatus(d.status==='discovery_not_configured'?'Busca automática ainda não conectada. Links de descoberta disponíveis; nenhum comprador identificado.':d.status==='discovery_unavailable'?'Fonte automática indisponível. Nenhum comprador identificado; use os links de revisão.':d.candidates.length+' referências compatíveis para revisão · '+d.rejected+' rejeitadas por falta de correspondência · '+d.failures+' falhas de consulta. Nenhuma compra confirmada.');
   }else if(mode==='review-procurement'){
    $('results').hidden=false;$('heading').textContent='Aviso de compra · verificação da fonte';
-   const labels={documented_open_request:'Solicitação de compra documentada, prazo em aberto',product_or_notice_not_verified:'Produto ou tipo de aviso não confirmado',region_not_verified:'Localidade de entrega não confirmada',closed_or_conflicting_status:'Situação encerrada ou contraditória',open_status_not_verified:'Situação aberta não comprovada',deadline_not_verified:'Prazo não comprovado',publication_not_verified:'Publicação não comprovada',expired:'Prazo encerrado',opening_time_not_verified:'Abertura ainda não comprovada',source_blocked:'Fonte restringe leitura',source_unavailable:'Fonte indisponível'};
+   const labels={documented_open_request:'Solicitação de compra documentada, prazo em aberto',product_or_notice_not_verified:'Produto ou tipo de aviso não confirmado',region_not_verified:'Localidade de entrega não confirmada',closed_or_conflicting_status:'Situação encerrada ou contraditória',open_status_not_verified:'Situação aberta não comprovada',deadline_not_verified:'Prazo não comprovado',publication_not_verified:'Publicação não comprovada',inspection_limited:'Inspeção limitada: sem correspondência nas páginas consultadas',expired:'Prazo encerrado',opening_time_not_verified:'Abertura ainda não comprovada',source_blocked:'Fonte restringe leitura',source_unavailable:'Fonte indisponível'};
    const label=labels[d.status]||'Resultado não confirmado';
    row(d.sourceHost,d.sourceUrl,label+(d.proposalDeadline?' · prazo '+new Date(d.proposalDeadline).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' (Brasília)':'')+' · verificação '+d.observedAt);
-   showStatus(label+'. Identidade da organização e requisitos técnicos exigem revisão; nenhuma compra confirmada e nenhum contato coletado.');
+   for(const x of d.matches||[])row('Item '+x.itemNumber,d.sourceUrl,x.description+(x.quantity===null?'':' · quantidade '+x.quantity)+(x.estimatedUnitPrice===null?'':' · estimativa unitária R$ '+x.estimatedUnitPrice.toFixed(2))+' · revisão técnica necessária');
+   showStatus(label+(d.itemsExamined!==undefined?' · '+d.itemsExamined+' itens examinados':'')+'. Identidade da organização e requisitos técnicos exigem revisão; nenhuma compra confirmada e nenhum contato coletado.');
   }else if(['search-intent','create-intent-link'].includes(mode)){
    if(d.status==='source_unavailable'){showStatus(d.message||'Base de interesse ainda não conectada.');return;}
    if(d.status!=='test_only'||d.synthetic!==true)throw Error('Resposta de homologação não confirmada.');
@@ -66,7 +67,7 @@ async function action(mode){
   }else if(mode==='scan-public'){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');
-   showStatus(d.publicDemand.candidates.length+' encontrados · '+d.publicDemand.status+' · '+d.publicDemand.failures+' falhas de consulta.');
+   showStatus(d.publicDemand.candidates.length+' correspondências · '+d.publicDemand.notices+' avisos listados · '+d.publicDemand.items+' itens examinados · '+d.publicDemand.failures+' falhas. Cobertura limitada; zero resultados não significa ausência de demanda.');
   }else if(mode==='scan-business'){
    $('results').hidden=false;$('heading').textContent='Sites comerciais originais · piloto regional';
    for(const x of d.candidates)row(x.name,x.sourceUrl,(x.role==='potential_reseller'?'Possível revendedor':'Possível usuário profissional')+' · atividade local verificada · compra não confirmada');

@@ -57,14 +57,65 @@ async function boundedJson(response){
  finally{reader.releaseLock();}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs=24000,clock=Date.now}={}){
+
+// Canonical PNCP item verification. The portal page itself is a JS shell.
+export function pncpNoticeSource(raw){
+ let u;try{u=new URL(raw);}catch{return null;}
+ if(u.origin!==ORIGIN||u.username||u.password||u.search||u.hash)return null;
+ const m=/^\/app\/editais\/(\d{14})\/(\d{4})\/(\d{1,9})\/?$/.exec(u.pathname);
+ if(!m||!Number(m[3]))return null;
+ const [cnpj,year,seq]=[m[1],m[2],Number(m[3])];
+ return {url:ORIGIN+'/app/editais/'+cnpj+'/'+year+'/'+seq,cnpj,year,seq,path:'/orgaos/'+cnpj+'/compras/'+year+'/'+seq};
+}
+export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now}={}){
+ const input=productRadarInput(body),ref=pncpNoticeSource(body.sourceUrl),now=clock();
+ if(!ref)throw new RangeError('URL PNCP inválida.');
+ const base={product:input.product,location:input.location,sourceUrl:ref.url,sourceHost:'pncp.gov.br',observedAt:new Date(now).toISOString(),purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,organizationIdentityVerified:false};
+ async function get(path){
+  const r=await transport(ORIGIN+path,{method:'GET',redirect:'error',signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'}});
+  if(!r.ok)throw Error('source unavailable');
+  return boundedJson(r);
+ }
+ try{
+  const n=await get('/api/consulta/v1'+ref.path);
+  const id=/^(\d{14})-1-(\d{1,9})\/(\d{4})$/.exec(n?.numeroControlePNCP||'');
+  if(!id||id[1]!==ref.cnpj||Number(id[2])!==ref.seq||id[3]!==ref.year||n.orgaoEntidade?.cnpj!==ref.cnpj||!n.orgaoEntidade?.razaoSocial)return {...base,status:'source_unavailable'};
+  if(input.city&&(fold(n.unidadeOrgao?.municipioNome)!==input.city||n.unidadeOrgao?.ufSigla!==input.uf))return {...base,status:'region_not_verified'};
+  if(!openStatus(n.situacaoCompraId,n.situacaoCompraNome,['divulgada','divulgada no pncp']))return {...base,status:'closed_or_conflicting_status'};
+  const p=date(n.dataPublicacaoPncp),o=date(n.dataAberturaProposta),e=date(n.dataEncerramentoProposta);
+  if(![p,o,e].every(Number.isFinite)||p>now||p>e||o>=e)return {...base,status:'deadline_not_verified'};
+  if(now>=e)return {...base,status:'expired'};
+  if(o>now)return {...base,status:'opening_time_not_verified'};
+  const matches=[],seen=new Set();let examined=0,limited=false;
+  for(let page=1;page<=2;page++){
+   const items=await get('/api/pncp/v1'+ref.path+'/itens?pagina='+page+'&tamanhoPagina=50');
+   if(!Array.isArray(items)||items.length>50)throw Error('format');
+   examined+=items.length;
+   for(const x of items){
+    if(!Number.isSafeInteger(x?.numeroItem)||x.numeroItem<1||seen.has(x.numeroItem)||typeof x.descricao!=='string')continue;
+    seen.add(x.numeroItem);
+    if(x.situacaoCompraItemId!=null&&x.situacaoCompraItem!=null&&String(x.situacaoCompraItemId)!==String(x.situacaoCompraItem))continue;
+    if(!openStatus(x.situacaoCompraItemId??x.situacaoCompraItem,x.situacaoCompraItemNome,['em andamento'])||x.temResultado===true)continue;
+    const description=x.descricao+(typeof x.informacaoComplementar==='string'?' '+x.informacaoComplementar:'');
+    if(!compatibleProduct(input.product,description))continue;
+    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),quantity:Number.isFinite(x.quantidade)&&x.quantidade>0?x.quantidade:null,estimatedUnitPrice:x.orcamentoSigiloso!==true&&Number.isFinite(x.valorUnitarioEstimado)&&x.valorUnitarioEstimado>=0?x.valorUnitarioEstimado:null});
+   }
+   if(items.length<50)break;
+   if(page===2)limited=true;
+  }
+  return {...base,status:matches.length?'documented_open_request':limited?'inspection_limited':'product_or_notice_not_verified',organization:String(n.orgaoEntidade.razaoSocial).slice(0,180),publishedDate:new Date(p).toISOString(),proposalDeadline:new Date(e).toISOString(),itemsExamined:examined,limited,matches:matches.slice(0,30),organizationIdentityVerified:true,regionMeaning:'buying_organization',signals:matches.length?['official_notice','open_status','matching_open_item','future_proposal_deadline']:[]};
+ }catch{return {...base,status:'source_unavailable'};}
+}
+
+export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs=24000,clock=Date.now,modalities=[6]}={}){
  const {product,location,city,uf}=productRadarInput(body);
  if(!Number.isFinite(now)||!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>24000)throw new RangeError('Invalid budget');
  const start=clock(),deadline=start+budgetMs;
  const reports={source:'PNCP',status:'limited',requests:0,notices:0,items:0,failures:0,excludedStatuses:0,reason:null};
  const candidates=[],seen=new Set();
+ if(!Array.isArray(modalities)||modalities.length<1||modalities.length>2||modalities.some(x=>![6,8].includes(x)))throw new RangeError('Invalid modalities');
  async function get(path){
-  if(clock()>=deadline||reports.requests>=7)throw Error('budget');
+  if(clock()>=deadline||reports.requests>=7+modalities.length-1)throw Error('budget');
   reports.requests++;
   const res=await transport(ORIGIN+path,{method:'GET',redirect:'error',signal:AbortSignal.timeout(Math.max(1,Math.min(6000,deadline-clock()))),headers:{Accept:'application/json'}});
   if(res.status===204)return [];
@@ -78,7 +129,10 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
  const params=new URLSearchParams({dataFinal:day(now+30*86400000),codigoModalidadeContratacao:'6',pagina:'1',tamanhoPagina:'50'});
  if(uf)params.set('uf',uf);
  try{
-  const notices=await get('/api/consulta/v1/contratacoes/proposta?'+params);
+  const noticeLists=await Promise.allSettled(modalities.map(m=>{const p=new URLSearchParams(params);p.set('codigoModalidadeContratacao',String(m));return get('/api/consulta/v1/contratacoes/proposta?'+p);}));
+  const notices=noticeLists.flatMap(r=>r.status==='fulfilled'?r.value:[]);
+  for(const r of noticeLists)if(r.status==='rejected')failure(r.reason);
+  if(noticeLists.some(r=>r.status==='rejected'&&/^HTTP (401|403|429)$/.test(r.reason?.message||'')))throw new Error('budget');
   reports.notices=notices.length;
   const filtered=notices.flatMap(n=>{
    const id=/^(\d{14})-1-(\d{1,9})\/(\d{4})$/.exec(n?.numeroControlePNCP||'');
@@ -99,7 +153,7 @@ export async function productRadar(body,{transport=fetch,now=Date.now(),budgetMs
     const keys=new Set();
     for(const item of items){
      if(!Number.isSafeInteger(item?.numeroItem)||item.numeroItem<1||keys.has(item.numeroItem)||typeof item.descricao!=='string')continue;
-     if(!openStatus(item.situacaoCompraItemId,item.situacaoCompraItemNome,['em andamento'])){reports.excludedStatuses++;continue;}
+     if((item.situacaoCompraItemId!=null&&item.situacaoCompraItem!=null&&String(item.situacaoCompraItemId)!==String(item.situacaoCompraItem))||!openStatus(item.situacaoCompraItemId??item.situacaoCompraItem,item.situacaoCompraItemNome,['em andamento'])||item.temResultado===true){reports.excludedStatuses++;continue;}
      const desc=item.descricao+(typeof item.informacaoComplementar==='string'?' '+item.informacaoComplementar:'');
      if(!compatibleProduct(product,desc))continue;
      keys.add(item.numeroItem);

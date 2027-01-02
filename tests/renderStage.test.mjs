@@ -325,3 +325,34 @@ test('procurement source rejects private, social, query and non-procurement URLs
  const blocked=await reviewProcurement(b,{clock:()=>now,crawl:async()=>({pages:[{url,status:'blocked'}],documents:[]})});
  assert.equal(blocked.status,'source_blocked');
 });
+
+test('PNCP structured review separates product, packaging, status, region and origin',async()=>{
+ const {reviewPncpNotice,pncpNoticeSource}=await import('../src/server/productRadar.js');
+ const sourceUrl='https://pncp.gov.br/app/editais/88084942000146/2026/653';
+ const clock=()=>Date.parse('2027-01-02T00:00:00Z');
+ const n={numeroControlePNCP:'88084942000146-1-000653/2026',orgaoEntidade:{cnpj:'88084942000146',razaoSocial:'Instituição de teste'},unidadeOrgao:{municipioNome:'Pinheiro Machado',ufSigla:'RS'},situacaoCompraId:1,situacaoCompraNome:'Divulgada no PNCP',dataPublicacaoPncp:'2026-12-16T10:01:54',dataAberturaProposta:'2026-12-16T11:00:00',dataEncerramentoProposta:'2027-01-04T14:00:00'};
+ const item={numeroItem:26,descricao:'Gel condutor, embalagem de 1 kg ou 1 l, conforme TR',quantidade:10,valorUnitarioEstimado:12.9,situacaoCompraItem:1,situacaoCompraItemNome:'Em andamento',temResultado:false};
+ const check=(query,location='Brasil',notice=n,items=[item])=>reviewPncpNotice({query,location,sourceUrl},{clock,transport:async(url,options)=>{
+  assert.equal(new URL(url).origin,'https://pncp.gov.br');assert.equal(options.redirect,'error');
+  return Response.json(url.includes('/itens?')?items:notice);
+ }});
+ const result=await check('Gel condutor');
+ assert.equal(result.status,'documented_open_request');assert.equal(result.matches[0].quantity,10);assert.equal(result.matches[0].estimatedUnitPrice,12.9);assert.equal(result.purchaseConfirmed,false);
+ for(const q of ['gel para massagem 5 kg','gel condutor 5 kg','gel condutor ultrassom','gel condutor 1 kg'])assert.equal((await check(q)).status,'product_or_notice_not_verified');
+ assert.equal((await check('gel condutor','Uberlândia - MG')).status,'region_not_verified');
+ assert.equal((await check('gel condutor','Brasil',{...n,dataEncerramentoProposta:'2026-12-29T14:00:00'})).status,'expired');
+ assert.equal((await check('gel condutor','Brasil',n,[{...item,situacaoCompraItem:2}])).status,'product_or_notice_not_verified');
+ assert.equal((await check('gel condutor','Brasil',n,[{...item,temResultado:true}])).status,'product_or_notice_not_verified');
+ assert.equal((await check('gel condutor','Brasil',{...n,numeroControlePNCP:'88084942000146-1-000654/2026'})).status,'source_unavailable');
+ assert.equal(pncpNoticeSource(sourceUrl+'?x=1'),null);
+ assert.equal(pncpNoticeSource(sourceUrl.replace('pncp.gov.br','example.com.br')),null);
+});
+
+test('staging PNCP scan queries two official modalities without claiming coverage',async()=>{
+ const {productRadar}=await import('../src/server/productRadar.js');
+ const seen=[];
+ const r=await productRadar({query:'gel para massagem 5 kg',location:'Brasil'},{modalities:[6,8],transport:async(url)=>{
+  seen.push(new URL(url).searchParams.get('codigoModalidadeContratacao'));return Response.json({data:[]});
+ }});
+ assert.deepEqual(seen.sort(),['6','8']);assert.equal(r.publicDemand.truncated,true);assert.equal(r.publicDemand.requests,2);assert.equal(r.commercialReady,false);
+});

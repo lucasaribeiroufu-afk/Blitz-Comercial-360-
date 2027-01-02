@@ -32,7 +32,7 @@ async function jsonBody(req){
  return body;
 }
 function exact(body,names){return Object.keys(body).sort().join(',')===names.split(',').sort().join(',');}
-export function createStageServer({env=process.env,clock=Date.now,search=productRadar,businessSearch=liveBusinessRadar,procurementReview=reviewProcurement,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
+export function createStageServer({env=process.env,clock=Date.now,search=body=>productRadar(body,{modalities:[6,8]}),businessSearch=liveBusinessRadar,procurementReview=reviewProcurement,artifact=()=>loadRegionalReviewArtifact(env),transfer=transferReviewedProspects,providerFetch=fetch,intentStore=null}={}){
  let busy=false,actions=0;
  const ownerAuth=createOwnerAuth({env,origin:ORIGIN,clock,providerFetch});
  const intent=createIntentService({store:intentStore,origin:ORIGIN,clock});
