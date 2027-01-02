@@ -233,3 +233,12 @@ test('public interest discovery is product-agnostic, credential-gated and never 
  assert.equal(yes.candidates[0].content,undefined);assert.equal(yes.candidates[0].purchaseConfirmed,false);
  assert.equal(yes.contactAuthorized,false);
 });
+
+test('intent diagnostic emits only a fixed category, never the raw exception',async()=>{
+ const {intentFailureCategory}=await import('../render-stage/intent-stage.mjs');
+ assert.equal(intentFailureCategory({code:'28P01',message:'private credential'}),'authentication');
+ assert.equal(intentFailureCategory({code:'UNABLE_TO_VERIFY_LEAF_SIGNATURE'}),'tls_verification');
+ assert.equal(intentFailureCategory({code:'42501'}),'authorization');
+ assert.equal(intentFailureCategory({code:'postgresql://secret'}),'unclassified');
+ assert.equal(intentFailureCategory(null),'unclassified');
+});

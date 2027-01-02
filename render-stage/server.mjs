@@ -3,7 +3,7 @@ import {createHash,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {createOwnerAuth} from './owner-auth.mjs';
-import {createIntentService,createPostgresIntentStore} from './intent-stage.mjs';
+import {createIntentService,createPostgresIntentStore,intentFailureCategory} from './intent-stage.mjs';
 import {searchPublicIntent} from './public-intent.mjs';
 import {liveBusinessRadar} from './business-radar.mjs';
 import {productRadar,productRadarInput} from '../src/server/productRadar.js';
@@ -79,7 +79,7 @@ export function createStageServer({env=process.env,clock=Date.now,search=product
    if(body.action==='search-public-intent'&&exact(body,'action,query,location'))return send(res,200,await searchPublicIntent(body,{env,clock}));
    if(['search-intent','create-intent-link'].includes(body.action)){
     if(!ownerAuth.requested||!ownerAuth.configured||!ownerAuth.session(req))return send(res,401,{error:'Login do proprietário obrigatório.'});
-    return send(res,200,await intent.owner(body));
+    try{return send(res,200,await intent.owner(body));}catch(e){if(e instanceof RangeError)throw e;console.warn('Blitz intent store: '+intentFailureCategory(e));return send(res,503,{error:'Base de pedidos temporariamente indisponível.'});}
    }
    if(body.action==='scan-public'&&exact(body,'action,query,location')){
     productRadarInput(body);

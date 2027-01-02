@@ -8,6 +8,17 @@ const invalid=message=>{throw new RangeError(message);};
 const exact=(body,names)=>Object.keys(body).sort().join(',')===names.split(',').sort().join(',');
 const clean=(x)=>typeof x==='string'?x.trim().replace(/\s+/g,' '):'';
 const key=x=>x.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+// Do not log provider messages, details, SQL, identifiers or credentials.
+export function intentFailureCategory(error){
+ const code=error?.code;
+ if(['CERT_HAS_EXPIRED','DEPTH_ZERO_SELF_SIGNED_CERT','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','UNABLE_TO_GET_ISSUER_CERT','UNABLE_TO_GET_ISSUER_CERT_LOCALLY','ERR_TLS_CERT_ALTNAME_INVALID'].includes(code))return 'tls_verification';
+ if(['28P01','28000'].includes(code))return 'authentication';
+ if(['42501'].includes(code))return 'authorization';
+ if(['23502','23503','23505','23514','22P02','22007','42804'].includes(code))return 'data_constraint';
+ if(['42P01','42703','3F000','3D000'].includes(code))return 'schema';
+ if(['ENOTFOUND','EAI_AGAIN','ECONNREFUSED','ECONNRESET','ETIMEDOUT','CONNECT_TIMEOUT','CONNECTION_CLOSED','CONNECTION_ENDED','EHOSTUNREACH','ENETUNREACH'].includes(code))return 'network';
+ return 'unclassified';
+}
 export function intentInput(body){
  const product=clean(body.query),region=clean(body.location);
  if(!product||product.length>120||!region||region.length>120||!['pf','pj'].includes(body.buyerType)||/[\x00-\x1f\x7f]/.test(product+region))invalid('Informe produto, região e tipo PF/PJ válidos.');
