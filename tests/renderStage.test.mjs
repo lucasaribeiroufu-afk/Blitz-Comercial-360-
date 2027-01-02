@@ -356,3 +356,12 @@ test('staging PNCP scan queries two official modalities without claiming coverag
  }});
  assert.deepEqual(seen.sort(),['6','8']);assert.equal(r.publicDemand.truncated,true);assert.equal(r.publicDemand.requests,2);assert.equal(r.commercialReady,false);
 });
+
+test('catalog terminology recognizes ultrasonic transmission, not unrelated accessories or sizes',async()=>{
+ const {compatibleProduct}=await import('../src/server/productRadar.js');
+ assert.equal(compatibleProduct('gel condutor ultrassom','GEL - APLICACAO: TRANSMISSAO DAS ONDAS ULTRASSONICAS;'),true);
+ assert.equal(compatibleProduct('gel para massagem 5 kg','GEL - APLICACAO: TRANSMISSAO DAS ONDAS ULTRASSONICAS;'),false);
+ assert.equal(compatibleProduct('gel condutor ultrassom 5 kg','GEL - APLICACAO: TRANSMISSAO DAS ONDAS ULTRASSONICAS;'),false);
+ assert.equal(compatibleProduct('gel condutor','AQUECEDOR GEL CONDUTOR'),false);
+ assert.equal(compatibleProduct('aquecedor gel condutor','AQUECEDOR GEL CONDUTOR'),true);
+});

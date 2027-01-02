@@ -12,7 +12,8 @@ const percentPattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*%`;
 const ptNumber=s=>Number(s.includes(',')?s.replaceAll('.','').replace(',','.'): /^\d{1,3}(?:\.\d{3})+$/.test(s)?s.replaceAll('.',''):s);
 function signature(value){
  const raw=fold(value), measures=[], percentages=[];
- let lexical=raw.replace(new RegExp(measurePattern,'g'),(_,n,u)=>{
+ // Exact descriptive synonym seen in a public catalog; no inferred use from brand.
+ let lexical=raw.replace(/\btransmissao (?:das|de) ondas ultrassonicas\b/g,'condutor ultrassom').replace(/\bultrasson(?:ic[oa]s?|ografia)\b/g,'ultrassom').replace(new RegExp(measurePattern,'g'),(_,n,u)=>{
   const [dimension,factor]=unitFactors[u];measures.push(dimension+':'+(ptNumber(n)*factor).toPrecision(12));return ' ';
  }).replace(new RegExp(percentPattern,'g'),(_,n)=>{percentages.push(ptNumber(n));return ' ';});
  const terms=(lexical.match(/[a-z]+|\d+(?:[.,]\d+)?/g)||[]).filter(w=>!stop.has(w)).map(w=>aliases.get(w)||w);
@@ -28,6 +29,9 @@ function incompatibleContext(wanted,raw){
 }
 export function compatibleProduct(query,description){
  const wanted=signature(query),got=signature(description);
+ // An accessory leading the item description is not the underlying consumable.
+ const accessory=/^(aquecedor|suporte|dispenser|aplicador)\b/.exec(got.raw);
+ if(accessory&&!wanted.terms.some(w=>sameTerm(w,accessory[1])))return false;
  if(!wanted.terms.length||!wanted.terms.every(w=>got.terms.some(t=>sameTerm(w,t)))||incompatibleContext(wanted.terms,got.raw))return false;
  return equivalent(wanted.measures,got.measures)&&equivalent(wanted.percentages,got.percentages);
 }
@@ -98,7 +102,7 @@ export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now}={})
     if(!openStatus(x.situacaoCompraItemId??x.situacaoCompraItem,x.situacaoCompraItemNome,['em andamento'])||x.temResultado===true)continue;
     const description=x.descricao+(typeof x.informacaoComplementar==='string'?' '+x.informacaoComplementar:'');
     if(!compatibleProduct(input.product,description))continue;
-    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),quantity:Number.isFinite(x.quantidade)&&x.quantidade>0?x.quantidade:null,estimatedUnitPrice:x.orcamentoSigiloso!==true&&Number.isFinite(x.valorUnitarioEstimado)&&x.valorUnitarioEstimado>=0?x.valorUnitarioEstimado:null});
+    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),quantity:Number.isFinite(x.quantidade)&&x.quantidade>0?x.quantidade:null,unit:typeof x.unidadeMedida==='string'?x.unidadeMedida.slice(0,80):null,estimatedUnitPrice:x.orcamentoSigiloso!==true&&Number.isFinite(x.valorUnitarioEstimado)&&x.valorUnitarioEstimado>=0?x.valorUnitarioEstimado:null});
    }
    if(items.length<50)break;
    if(page===2)limited=true;
