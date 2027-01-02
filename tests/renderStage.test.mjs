@@ -372,3 +372,47 @@ test('multi-modality scan stops immediately on provider refusal, preserving the 
  const r=await productRadar({query:'gel',location:'Brasil'},{modalities:[6,8],transport:async()=>{calls++;return new Response(null,{status:401});}});
  assert.equal(calls,1);assert.equal(r.publicDemand.reason,'HTTP 401');assert.equal(r.publicDemand.failures,1);assert.equal(r.publicDemand.status,'unavailable');
 });
+
+test('bulk radar filters only verified official items, ranks values and rejects inconsistent estimates',async()=>{
+ const {bulkRadar}=await import('../render-stage/bulk-radar.mjs');
+ const input={query:'gel para ultrassom',location:'Brasil',minimumQuantity:100,minimumValue:1000,unit:'unit',page:1,batch:1};
+ const notice={numeroControlePNCP:'26388330000190-1-000171/2026',orgaoEntidade:{cnpj:'26388330000190',razaoSocial:'Instituição de teste'},unidadeOrgao:{municipioNome:'Belo Horizonte',ufSigla:'MG'},situacaoCompraId:1,situacaoCompraNome:'Divulgada no PNCP',dataPublicacaoPncp:'2026-12-28T10:01:54',dataAberturaProposta:'2026-12-28T11:00:00',dataEncerramentoProposta:'2027-01-05T09:00:00'};
+ const item={numeroItem:1,descricao:'GEL - APLICACAO: TRANSMISSAO DAS ONDAS ULTRASSONICAS;',quantidade:1050,unidadeMedida:'1,00 UNIDADE',valorUnitarioEstimado:6.922,valorTotal:7268.1,situacaoCompraItem:1,situacaoCompraItemNome:'Em andamento'};
+ let calls=0;
+ const result=await bulkRadar(input,{clock:()=>now,transport:async(url,options)=>{
+  calls++;const u=new URL(url);assert.equal(u.origin,'https://pncp.gov.br');assert.equal(options.redirect,'error');assert.equal(options.headers.Authorization,undefined);
+  if(u.pathname==='/api/search/')return Response.json({total:107,items:[{numero_controle_pncp:notice.numeroControlePNCP,url:'https://malicious.example/secret'},{numero_controle_pncp:notice.numeroControlePNCP},{numero_controle_pncp:'invalid'}]});
+  if(!u.pathname.endsWith('/itens'))return Response.json(notice);
+  return Response.json([item,{...item,numeroItem:2,quantidade:10,valorTotal:69.22},{...item,numeroItem:3,unidadeMedida:'LITRO'},{...item,numeroItem:4,valorTotal:1},{...item,numeroItem:5,descricao:'Gel massagem'},{...item,numeroItem:6,temResultado:true},{...item,numeroItem:7,orcamentoSigiloso:true}]);
+ }});
+ assert.equal(calls,3);assert.equal(result.indexTotal,107);assert.equal(result.uniqueReferences,1);assert.equal(result.itemsExamined,7);assert.equal(result.candidates.length,1);assert.equal(result.candidates[0].estimatedTotal,7268.1);assert.equal(result.candidates[0].quantity,1050);assert.equal(result.belowMinimum,1);assert.equal(result.unitMismatch,1);assert.equal(result.unknownValue,2);assert.equal(result.purchaseConfirmed,false);assert.equal(result.limited,true);
+});
+test('bulk index fail closed on refusal, bounded pagination and owner-only exact route',async()=>{
+ const {bulkRadar,bulkInput}=await import('../render-stage/bulk-radar.mjs');
+ const input={action:'scan-bulk',query,location,minimumQuantity:100,minimumValue:0,unit:'all',page:1,batch:1};
+ let calls=0;const d=await bulkRadar(input,{transport:async()=>{calls++;return new Response(null,{status:429});}});
+ assert.equal(calls,1);assert.equal(d.stopped,'HTTP 429');assert.equal(d.status,'discovery_unavailable');
+ for(const b of [{...input,minimumQuantity:-1},{...input,minimumValue:'100'},{...input,page:0},{...input,batch:4},{...input,unit:'invalid'}])assert.throws(()=>bulkInput(b),RangeError);
+ let verified=0;await using({env,clock:()=>now,bulkSearch:async()=>{verified++;return {candidates:[],purchaseConfirmed:false};}},async(_,post)=>{
+  assert.equal((await post(input,'')).status,401);assert.equal((await post({...input,sourceUrl:'https://example.com'})).status,400);assert.equal((await post({...input,batch:4})).status,400);assert.equal((await post(input)).status,200);assert.equal(verified,1);
+ });
+});
+
+test('bulk batches reuse bounded index references only, refresh official items each time',async()=>{
+ const {bulkRadar}=await import('../render-stage/bulk-radar.mjs');
+ const {compatibleProduct}=await import('../src/server/productRadar.js');
+ assert.equal(compatibleProduct('gel para ultrassom 1 litro','GEL P/ ULTRASSOM 1LT'),true);
+ assert.equal(compatibleProduct('gel para ultrassom 5 kg','GEL P/ ULTRASSOM 1LT'),false);
+ const b={query:'gel para ultrassom',location:'Brasil',minimumQuantity:100,minimumValue:0,unit:'all',page:1,batch:1};
+ const cache=new Map();let indexCalls=0,details=0;
+ const transport=async url=>{
+  const u=new URL(url);
+  if(u.pathname==='/api/search/'){indexCalls++;return Response.json({total:9,items:Array.from({length:9},(_,i)=>({numero_controle_pncp:'26388330000190-1-'+String(i+1).padStart(6,'0')+'/2026'}))});}
+  details++;return new Response(null,{status:404});
+ };
+ let a=await bulkRadar(b,{transport,cache,clock:()=>now});
+ assert.equal(a.noticesChecked,8);assert.equal(indexCalls,1);assert.equal(details,8);
+ a=await bulkRadar({...b,batch:2},{transport,cache,clock:()=>now+1000});
+ assert.equal(a.noticesChecked,1);assert.equal(a.indexStatus,'cached_references');assert.equal(indexCalls,1);assert.equal(details,9);
+ assert.equal(cache.size,1);
+});

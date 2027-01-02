@@ -5,9 +5,9 @@ const fold=s=>String(s??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
 // Normalize only unambiguous product synonyms and physical units; no inferred indications.
 const stop=new Set(['de','da','do','das','dos','para','em','com','e']);
 const aliases=new Map([['massagens','massagem'],['massoterapia','massagem'],['massoterapias','massagem']]);
-const unitFactors={kg:['mass',1000],quilo:['mass',1000],quilos:['mass',1000],quilograma:['mass',1000],quilogramas:['mass',1000],g:['mass',1],grama:['mass',1],gramas:['mass',1],mg:['mass',0.001],l:['volume',1000],litro:['volume',1000],litros:['volume',1000],ml:['volume',1],mililitro:['volume',1],mililitros:['volume',1]};
+const unitFactors={kg:['mass',1000],quilo:['mass',1000],quilos:['mass',1000],quilograma:['mass',1000],quilogramas:['mass',1000],g:['mass',1],grama:['mass',1],gramas:['mass',1],mg:['mass',0.001],l:['volume',1000],lt:['volume',1000],litro:['volume',1000],litros:['volume',1000],ml:['volume',1],mililitro:['volume',1],mililitros:['volume',1]};
 const numberPattern=String.raw`(?:\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)`;
-const measurePattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*(quilogramas?|quilos?|kg|gramas?|mg|g|mililitros?|ml|litros?|l)(?![a-z0-9])`;
+const measurePattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*(quilogramas?|quilos?|kg|gramas?|mg|g|mililitros?|ml|litros?|lt|l)(?![a-z0-9])`;
 const percentPattern=String.raw`(?<![a-z0-9.,])(${numberPattern})\s*%`;
 const ptNumber=s=>Number(s.includes(',')?s.replaceAll('.','').replace(',','.'): /^\d{1,3}(?:\.\d{3})+$/.test(s)?s.replaceAll('.',''):s);
 function signature(value){
@@ -62,6 +62,17 @@ async function boundedJson(response){
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+// Compare estimates only when the published fields are internally consistent.
+export function itemCommercialFields(x){
+ const quantity=Number.isFinite(x.quantidade)&&x.quantidade>0?x.quantidade:null;
+ const unit=typeof x.unidadeMedida==='string'&&x.unidadeMedida.trim()?x.unidadeMedida.trim().slice(0,80):null;
+ const estimatedUnitPrice=x.orcamentoSigiloso!==true&&Number.isFinite(x.valorUnitarioEstimado)&&x.valorUnitarioEstimado>=0?x.valorUnitarioEstimado:null;
+ const published=x.orcamentoSigiloso!==true&&Number.isFinite(x.valorTotal)&&x.valorTotal>=0?x.valorTotal:null;
+ const computed=quantity!==null&&estimatedUnitPrice!==null?quantity*estimatedUnitPrice:null;
+ const conflict=published!==null&&computed!==null&&Math.abs(published-computed)>0.02;
+ const estimatedTotal=conflict?null:published!==null?published:computed!==null&&Number.isFinite(computed)?Math.round(computed*100)/100:null;
+ return {quantity,unit,estimatedUnitPrice,estimatedTotal,valueBasis:conflict?'conflicting':published!==null?'published':estimatedTotal!==null?'calculated':'unavailable'};
+}
 // Canonical PNCP item verification. The portal page itself is a JS shell.
 export function pncpNoticeSource(raw){
  let u;try{u=new URL(raw);}catch{return null;}
@@ -71,9 +82,10 @@ export function pncpNoticeSource(raw){
  const [cnpj,year,seq]=[m[1],m[2],Number(m[3])];
  return {url:ORIGIN+'/app/editais/'+cnpj+'/'+year+'/'+seq,cnpj,year,seq,path:'/orgaos/'+cnpj+'/compras/'+year+'/'+seq};
 }
-export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now}={}){
+export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now,maxMatches=30}={}){
  const input=productRadarInput(body),ref=pncpNoticeSource(body.sourceUrl),now=clock();
  if(!ref)throw new RangeError('URL PNCP inválida.');
+ if(!Number.isSafeInteger(maxMatches)||maxMatches<1||maxMatches>100)throw new RangeError('Invalid result bound');
  const base={product:input.product,location:input.location,sourceUrl:ref.url,sourceHost:'pncp.gov.br',observedAt:new Date(now).toISOString(),purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,organizationIdentityVerified:false};
  async function get(path){
   const r=await transport(ORIGIN+path,{method:'GET',redirect:'error',signal:AbortSignal.timeout(6500),headers:{Accept:'application/json'}});
@@ -102,12 +114,12 @@ export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now}={})
     if(!openStatus(x.situacaoCompraItemId??x.situacaoCompraItem,x.situacaoCompraItemNome,['em andamento'])||x.temResultado===true)continue;
     const description=x.descricao+(typeof x.informacaoComplementar==='string'?' '+x.informacaoComplementar:'');
     if(!compatibleProduct(input.product,description))continue;
-    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),quantity:Number.isFinite(x.quantidade)&&x.quantidade>0?x.quantidade:null,unit:typeof x.unidadeMedida==='string'?x.unidadeMedida.slice(0,80):null,estimatedUnitPrice:x.orcamentoSigiloso!==true&&Number.isFinite(x.valorUnitarioEstimado)&&x.valorUnitarioEstimado>=0?x.valorUnitarioEstimado:null});
+    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),...itemCommercialFields(x)});
    }
    if(items.length<50)break;
    if(page===2)limited=true;
   }
-  return {...base,status:matches.length?'documented_open_request':limited?'inspection_limited':'product_or_notice_not_verified',organization:String(n.orgaoEntidade.razaoSocial).slice(0,180),publishedDate:new Date(p).toISOString(),proposalDeadline:new Date(e).toISOString(),itemsExamined:examined,limited,matches:matches.slice(0,30),organizationIdentityVerified:true,regionMeaning:'buying_organization',signals:matches.length?['official_notice','open_status','matching_open_item','future_proposal_deadline']:[]};
+  return {...base,status:matches.length?'documented_open_request':limited?'inspection_limited':'product_or_notice_not_verified',organization:String(n.orgaoEntidade.razaoSocial).slice(0,180),publishedDate:new Date(p).toISOString(),proposalDeadline:new Date(e).toISOString(),itemsExamined:examined,limited,matches:matches.slice(0,maxMatches),organizationLocation:[n.unidadeOrgao?.municipioNome,n.unidadeOrgao?.ufSigla].filter(Boolean).join(' - ').slice(0,120),organizationIdentityVerified:true,regionMeaning:'buying_organization',signals:matches.length?['official_notice','open_status','matching_open_item','future_proposal_deadline']:[]};
  }catch{return {...base,status:'source_unavailable'};}
 }
 

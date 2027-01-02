@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id),buttons=[$('public'),$('business'),$('directory'),$('public-intent'),$('intent-search'),$('intent-link'),$('procurement'),$('transfer')];
+const $=id=>document.getElementById(id),buttons=[$('public'),$('bulk'),$('business'),$('directory'),$('public-intent'),$('intent-search'),$('intent-link'),$('procurement'),$('transfer')];
 let selection=null,busy=false,authMode='checking',authenticated=false;
 async function syncAuth(){
  try{
@@ -16,7 +16,7 @@ $('logout').addEventListener('click',async()=>{try{const r=await fetch('/auth/lo
 function disable(){$('logout').disabled=busy;for(const b of buttons)b.disabled=busy||!(authenticated||(authMode==='temporary'&&/^[a-f0-9]{64}$/.test($('token').value)))||(b===$('transfer')&&(!selection||!selection.transferConfigured||!$('list').querySelector('input:checked')));for(const x of $('list').querySelectorAll('input'))x.disabled=busy;}
 function showStatus(s){$('status').textContent=s;}
 function clear(){selection=null;$('list').replaceChildren();$('results').hidden=true;$('transfer').hidden=true;disable();}
-for(const id of ['query','location','token','buyer-type','source-url'])$(id).addEventListener('input',clear);
+for(const id of ['query','location','token','buyer-type','source-url','bulk-quantity','bulk-value','bulk-unit','bulk-page','bulk-batch'])$(id).addEventListener('input',clear);
 function row(name,url,detail,id){
  const a=document.createElement('article'),label=document.createElement('label');
  if(id){const box=document.createElement('input');box.type='checkbox';box.value=id;box.addEventListener('change',disable);label.append(box);}
@@ -30,13 +30,14 @@ async function action(mode){
  if(!authenticated&&(authMode!=='temporary'||!/^[a-f0-9]{64}$/.test(token))){showStatus('Insira uma credencial de teste válida.');return;}
  if(mode!=='transfer-selection')clear();
  const body={action:mode,...input};
+ if(mode==='scan-bulk'){body.minimumQuantity=Number($('bulk-quantity').value);body.minimumValue=Number($('bulk-value').value);body.unit=$('bulk-unit').value;body.page=Number($('bulk-page').value);body.batch=Number($('bulk-batch').value);if(['bulk-quantity','bulk-value','bulk-page'].some(id=>!$(id).value.trim()||!$(id).checkValidity())){showStatus('Confira os filtros de volume.');return;}}
  if(mode==='review-procurement')body.sourceUrl=$('source-url').value.trim();
  if(['search-intent','create-intent-link'].includes(mode))body.buyerType=$('buyer-type').value;
  if(mode==='transfer-selection'){
   if(!selection||selection.product!==input.query||selection.location!==input.location)return;
   body.selectedIds=[...$('list').querySelectorAll('input:checked')].map(x=>x.value);if(!body.selectedIds.length)return;
  }
- busy=true;disable();for(const id of ['query','location','token','buyer-type','source-url'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
+ busy=true;disable();for(const id of ['query','location','token','buyer-type','source-url','bulk-quantity','bulk-value','bulk-unit','bulk-page','bulk-batch'])$(id).disabled=true;showStatus('Aguardando resposta do servidor…');
  try{
   const r=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json',...(authMode==='temporary'?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(90000)});
   const d=await r.json();if(r.status===401&&authMode==='github'){clear();await syncAuth();}if(!r.ok)throw Error(d.error||'Resposta não confirmada.');
@@ -64,6 +65,11 @@ async function action(mode){
     const a=document.createElement('a');a.href=u.href;a.textContent='Abrir formulário de teste';a.target='_blank';a.rel='noopener noreferrer';$('list').append(a);
     const p=document.createElement('p');p.textContent=u.href;$('list').append(p);showStatus('Convite único de teste, válido por 24 horas. Não informe dados reais.');
    }
+  }else if(mode==='scan-bulk'){
+   $('results').hidden=false;$('heading').textContent='Compras em volume · PNCP';
+   const fmt=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
+   for(const x of d.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · item '+x.itemNumber+' · quantidade '+x.quantity+' ('+(x.unit||'unidade não informada')+')'+(x.estimatedUnitPrice===null?'':' · unitário R$ '+fmt(x.estimatedUnitPrice))+(x.estimatedTotal===null?' · valor total não verificado':' · total estimado R$ '+fmt(x.estimatedTotal)+(x.valueBasis==='calculated'?' (calculado)':''))+' · propostas até '+new Date(x.proposalDeadline).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · revisão técnica necessária');
+   showStatus(d.status==='discovery_unavailable'?'Índice indisponível ('+d.indexStatus+'). Use Consultar PNCP para a amostragem oficial.':d.candidates.length+' compras acima dos filtros · '+d.noticesChecked+' avisos consultados · '+d.itemsExamined+' itens examinados · '+d.indexReturned+' referências nesta página (total do índice: '+(d.indexTotal??'não informado')+') · '+d.failures+' falhas. Cobertura limitada; sem compra ou compatibilidade técnica confirmada.');
   }else if(mode==='scan-public'){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');
@@ -82,8 +88,8 @@ async function action(mode){
    showStatus('Sherlock confirmou '+d.added+' novos e '+d.alreadyPresent+' já existentes. Nenhuma mensagem enviada.');
   }
  }catch(e){showStatus(mode==='transfer-selection'?'Transferência não confirmada ou rejeitada. '+e.message+' Não repita automaticamente.':e.message);}
- finally{busy=false;for(const id of ['query','location','token','buyer-type','source-url'])$(id).disabled=false;disable();}
+ finally{busy=false;for(const id of ['query','location','token','buyer-type','source-url','bulk-quantity','bulk-value','bulk-unit','bulk-page','bulk-batch'])$(id).disabled=false;disable();}
 }
-$('procurement').addEventListener('click',()=>action('review-procurement'));$('public-intent').addEventListener('click',()=>action('search-public-intent'));$('intent-search').addEventListener('click',()=>action('search-intent'));$('intent-link').addEventListener('click',()=>action('create-intent-link'));$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
+$('bulk').addEventListener('click',()=>action('scan-bulk'));$('procurement').addEventListener('click',()=>action('review-procurement'));$('public-intent').addEventListener('click',()=>action('search-public-intent'));$('intent-search').addEventListener('click',()=>action('search-intent'));$('intent-link').addEventListener('click',()=>action('create-intent-link'));$('public').addEventListener('click',()=>action('scan-public'));$('business').addEventListener('click',()=>action('scan-business'));$('directory').addEventListener('click',()=>action('review-directory'));$('transfer').addEventListener('click',()=>action('transfer-selection'));disable();
 
 syncAuth();

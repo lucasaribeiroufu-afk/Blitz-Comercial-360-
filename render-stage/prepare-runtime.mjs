@@ -11,6 +11,7 @@ const sources=[
   "render-stage/supabase-root-2021.pem",
   "render-stage/public-intent.mjs",
   "render-stage/procurement-review.mjs",
+  "render-stage/bulk-radar.mjs",
   "src/server/quoteIntent.js",
   "render-stage/interesse.html",
   "render-stage/intent-form.js",
