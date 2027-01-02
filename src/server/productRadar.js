@@ -116,7 +116,10 @@ export async function reviewPncpNotice(body,{transport=fetch,clock=Date.now,maxM
     if(!openStatus(x.situacaoCompraItemId??x.situacaoCompraItem,x.situacaoCompraItemNome,['em andamento'])||x.temResultado===true)continue;
     const description=x.descricao+(typeof x.informacaoComplementar==='string'?' '+x.informacaoComplementar:'');
     if(!compatibleProduct(input.product,description+(typeof x.unidadeMedida==='string'?' '+x.unidadeMedida:'')))continue;
-    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),...itemCommercialFields(x)});
+    // Only an explicit federal material-catalog identifier, never free-text numbers or service codes.
+    const rawCode=String(x.catalogoCodigoItem??'');
+    const catalogCode=x.materialOuServico==='M'&&x.catalogo?.id===1&&x.catalogo?.statusAtivo===true&&/^[1-9][0-9]{0,7}$/.test(rawCode)?Number(rawCode):null;
+    matches.push({itemNumber:x.numeroItem,description:description.slice(0,500),...itemCommercialFields(x),catalogCode});
    }
    if(items.length<50)break;
    if(page===2)limited=true;

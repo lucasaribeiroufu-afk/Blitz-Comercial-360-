@@ -35,14 +35,15 @@ export async function bulkRadar(body,{transport=fetch,clock=Date.now,budgetMs=26
  const input=bulkInput(body),start=clock(),deadline=start+budgetMs;
  if(!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>26000)throw new RangeError('Invalid budget');
  const stats={indexTotal:null,indexObservedAt:null,indexReturned:0,uniqueReferences:0,noticesChecked:0,itemsExamined:0,compatibleItems:0,belowMinimum:0,unknownQuantity:0,unitMismatch:0,unknownValue:0,failures:0,requests:0,indexStatus:'unavailable',stopped:null,lastFailure:null};
- const candidates=[],seen=new Set(),blocked=new Set([401,403,429]);let halted=false;
- const base=()=>({product:input.product,location:input.location,filters:{minimumQuantity:input.minimumQuantity,minimumValue:input.minimumValue,unit:input.unit,page:input.page,batch:input.batch},source:'PNCP · índice público experimental + API oficial',...stats,candidates:candidates.sort((a,b)=>(b.estimatedTotal??-1)-(a.estimatedTotal??-1)||(a.sourceUrl.localeCompare(b.sourceUrl)||a.itemNumber-b.itemNumber)).slice(0,50),limited:true,purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,observedAt:new Date(start).toISOString(),elapsedMs:Math.max(0,clock()-start)});
+ const candidates=[],suggestions=new Map(),seen=new Set(),blocked=new Set([401,403,429]);let halted=false;
+ const base=()=>({product:input.product,location:input.location,filters:{minimumQuantity:input.minimumQuantity,minimumValue:input.minimumValue,unit:input.unit,page:input.page,batch:input.batch},source:'PNCP · índice público experimental + API oficial',...stats,catalogSuggestions:[...suggestions.values()].slice(0,12),candidates:candidates.sort((a,b)=>(b.estimatedTotal??-1)-(a.estimatedTotal??-1)||(a.sourceUrl.localeCompare(b.sourceUrl)||a.itemNumber-b.itemNumber)).slice(0,50),limited:true,purchaseConfirmed:false,contactAuthorized:false,commercialReady:false,observedAt:new Date(start).toISOString(),elapsedMs:Math.max(0,clock()-start)});
  async function get(url,opts={}){
   if(halted||clock()>=deadline||stats.requests>=25){stats.stopped||='budget';throw Error('budget');}
   if(new URL(url).origin!==ORIGIN)throw Error('origin');
   stats.requests++;
-  const timeout=AbortSignal.timeout(Math.max(1,Math.min(6500,deadline-clock())));
-  const r=await transport(url,{...opts,method:'GET',redirect:'error',signal:opts.signal?AbortSignal.any([opts.signal,timeout]):timeout,headers:{Accept:'application/json'}});
+  const timeoutMs=Math.max(1,Math.min(6500,deadline-clock()));
+  const timeout=AbortSignal.timeout(timeoutMs);
+  let r;try{r=await transport(url,{...opts,timeoutMs,method:'GET',redirect:'error',signal:opts.signal?AbortSignal.any([opts.signal,timeout]):timeout,headers:{Accept:'application/json'}});}catch(e){stats.lastFailure='transport_or_timeout';throw e;}
   if(!r.ok)stats.lastFailure='HTTP '+r.status;
   if(blocked.has(r.status)){halted=true;stats.stopped='HTTP '+r.status;}
   return r;
@@ -77,6 +78,10 @@ export async function bulkRadar(body,{transport=fetch,clock=Date.now,budgetMs=26
    if(verified.status!=='documented_open_request')continue;
    for(const x of verified.matches){
     stats.compatibleItems++;
+    // Suggestions come from verified matching open items, before volume filters;
+    // they are discovery hints only and must be checked against CATMAT at scan time.
+    if(x.catalogCode!==null&&Number.isSafeInteger(x.catalogCode)&&!suggestions.has(x.catalogCode)&&suggestions.size<12)
+     suggestions.set(x.catalogCode,{code:x.catalogCode,description:x.description,sourceUrl:verified.sourceUrl,itemNumber:x.itemNumber,organization:verified.organization,catalogVerified:false});
     if(x.quantity===null){stats.unknownQuantity++;continue;}
     if(input.unit!=='all'&&unitKind(x.unit)!==input.unit){stats.unitMismatch++;continue;}
     if(x.quantity<input.minimumQuantity){stats.belowMinimum++;continue;}

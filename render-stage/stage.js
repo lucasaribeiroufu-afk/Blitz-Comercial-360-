@@ -68,9 +68,16 @@ async function action(mode){
   }else if(['scan-bulk','scan-catalog'].includes(mode)){
    $('results').hidden=false;$('heading').textContent=mode==='scan-catalog'?'Compras em volume · CATMAT':'Compras em volume · PNCP';
    if(d.catalog)row('CATMAT '+d.catalog.code,'https://dadosabertos.compras.gov.br/',d.catalog.description+' · código de descoberta, não prova de compatibilidade');
+   if(mode==='scan-bulk')for(const hint of d.catalogSuggestions||[]){
+    if(!Number.isSafeInteger(hint.code)||hint.code<1||hint.code>99999999)continue;
+    row('CATMAT sugerido '+hint.code,hint.sourceUrl,hint.description+' · '+hint.organization+' · item '+hint.itemNumber+' · código observado no item PNCP; atividade no catálogo ainda não verificada');
+    const choose=document.createElement('button');choose.type='button';choose.textContent='Consultar CATMAT '+hint.code;
+    choose.addEventListener('click',()=>{if(busy)return;$('catalog-code').value=String(hint.code);action('scan-catalog');});
+    $('list').append(choose);
+   }
    const fmt=x=>x.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:4});
    for(const x of d.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · item '+x.itemNumber+' · quantidade '+x.quantity+' ('+(x.unit||'unidade não informada')+')'+(x.estimatedUnitPrice===null?'':' · unitário R$ '+fmt(x.estimatedUnitPrice))+(x.estimatedTotal===null?' · valor total não verificado':' · total estimado R$ '+fmt(x.estimatedTotal)+(x.valueBasis==='calculated'?' (calculado)':''))+' · propostas até '+new Date(x.proposalDeadline).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})+' · revisão técnica necessária');
-   showStatus(d.status==='catalog_not_verified'?'Código CATMAT ativo não confirmado.':d.status==='discovery_unavailable'?'Fonte de descoberta indisponível ('+(d.lastFailure||d.indexStatus||'não confirmado')+').':d.candidates.length+' compras acima dos filtros · '+d.noticesChecked+' verificações · '+d.itemsExamined+' itens examinados · '+d.indexReturned+' referências nesta página (total do índice: '+(d.indexTotal??'não informado')+') · '+d.failures+' falhas'+(d.stopped?' · interrupção: '+d.stopped:d.lastFailure?' · última falha: '+d.lastFailure:'')+'. Cobertura limitada; sem compra ou compatibilidade técnica confirmada.');
+   showStatus(d.status==='catalog_not_verified'?'Código CATMAT ativo não confirmado.':d.status==='discovery_unavailable'?'Fonte de descoberta indisponível ('+(d.lastFailure||d.indexStatus||'não confirmado')+').':d.candidates.length+' compras acima dos filtros · '+d.noticesChecked+' verificações · '+d.itemsExamined+' itens examinados · '+d.indexReturned+' referências nesta página (total do índice: '+(d.indexTotal??'não informado')+') · '+d.failures+' falhas'+(mode==='scan-bulk'?' · '+(d.catalogSuggestions||[]).length+' códigos CATMAT sugeridos':'')+(d.stopped?' · interrupção: '+d.stopped:d.lastFailure?' · última falha: '+d.lastFailure:'')+'. Cobertura limitada; sem compra ou compatibilidade técnica confirmada.');
   }else if(mode==='scan-public'){
    $('results').hidden=false;$('heading').textContent='Editais institucionais · PNCP';
    for(const x of d.publicDemand.candidates)row(x.organization,x.sourceUrl,x.description+' · '+x.location+' · revisão necessária');

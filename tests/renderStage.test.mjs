@@ -450,3 +450,18 @@ test('CATMAT action is owner-only, strictly bounded, rejects catalog mismatch an
   assert.equal((await post(b,'')).status,401);assert.equal((await post({...b,sourceUrl:'https://example.com'})).status,400);assert.equal((await post({...b,catalogCode:0})).status,400);assert.equal((await post(b)).status,200);assert.equal(calls,1);
  });
 });
+
+test('keyword search suggests explicit official material codes even below quantity threshold, never guesses',async()=>{
+ const {bulkRadar}=await import('../render-stage/bulk-radar.mjs');
+ const control='15126437000305-1-005141/2026';
+ const input={query:'papel a4',location:'Brasil',minimumQuantity:1000,minimumValue:0,unit:'all',page:1,batch:1};
+ const item={descricao:'PAPEL A4',quantidade:10,unidadeMedida:'Resma',situacaoCompraItem:1,situacaoCompraItemNome:'Em andamento',catalogo:{id:1,statusAtivo:true},materialOuServico:'M',catalogoCodigoItem:'123456'};
+ const transport=async url=>{
+  const p=new URL(url).pathname;
+  if(p==='/api/search/')return Response.json({total:1,items:[{numero_controle_pncp:control}]});
+  if(p.includes('/api/consulta/'))return Response.json({numeroControlePNCP:control,orgaoEntidade:{cnpj:'15126437000305',razaoSocial:'Instituição de teste'},situacaoCompraId:1,dataPublicacaoPncp:'2026-12-17T04:00:00',dataAberturaProposta:'2026-12-17T05:00:00',dataEncerramentoProposta:'2027-01-07T09:00:00'});
+  return Response.json([{...item,numeroItem:1},{...item,numeroItem:2},{...item,numeroItem:3,materialOuServico:'S',catalogoCodigoItem:'654321'},{...item,numeroItem:4,catalogo:{id:99,statusAtivo:true},catalogoCodigoItem:'111111'},{...item,numeroItem:5,descricao:'TONER 987654',catalogoCodigoItem:'987654'},{...item,numeroItem:6,catalogoCodigoItem:'000000'},{...item,numeroItem:7,catalogoCodigoItem:'555555',situacaoCompraItem:2},{...item,numeroItem:8,catalogo:{id:1,statusAtivo:false},catalogoCodigoItem:'222222'}]);
+ };
+ const r=await bulkRadar(input,{transport,clock:()=>now});
+ assert.equal(r.candidates.length,0);assert.deepEqual(r.catalogSuggestions.map(x=>x.code),[123456]);assert.equal(r.catalogSuggestions[0].catalogVerified,false);assert.equal(r.catalogSuggestions[0].itemNumber,1);assert.equal(r.contactAuthorized,false);
+});
